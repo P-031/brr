@@ -620,16 +620,7 @@ fieldRouter.get(
       const rows = await prisma.plotRequest.findMany({
         where: { plot: { farmerId: {in: farmerIds } } },
         orderBy: { createdAt: "desc" },
-        include: {
-          plot: {
-            select: {
-              name: true,
-              season: true,
-              areaSqm: true,
-              farmer: { select: { displayName: true } },
-            },
-          },
-        },
+        include: { plot: { select: { name: true, season: true } } },
       });
       const outlines = await readBoundaries(rows.map((row) => row.plotId));
       res.json({
@@ -653,12 +644,7 @@ function plotRequestJson(
     requester: string | null;
     payload: unknown;
     createdAt: Date;
-    plot: {
-      name: string;
-      season: string;
-      areaSqm: number;
-      farmer: { displayName: string };
-    };
+    plot: { name: string; season: string };
   },
   outline: LatLng[],
 ) {
@@ -666,8 +652,6 @@ function plotRequestJson(
     id: row.id,
     plotId: row.plotId,
     plotName: row.plot.name,
-    farmerName: row.plot.farmer.displayName,
-    areaSqm: row.plot.areaSqm,
     productionYear: row.plot.season === "" ? null : row.plot.season,
     requester: row.requester,
     kind: row.kind,
@@ -706,16 +690,7 @@ fieldRouter.patch(
       if (locked.count === 0) throw new HttpError(409, "คำขอนี้ตัดสินไปแล้ว");
       const updated = await tx.plotRequest.findUniqueOrThrow({
         where: { id: requestId },
-        include: {
-          plot: {
-            select: {
-              name: true,
-              season: true,
-              areaSqm: true,
-              farmer: { select: { displayName: true } },
-            },
-          },
-        },
+        include: { plot: { select: { name: true, season: true } } },
       });
       if (body.status === "อนุมัติ" && existing.kind === "status" && existing.value) {
         await tx.plot.update({
@@ -992,10 +967,11 @@ fieldRouter.post(
         },
       });
       if (plantedAt) {
-        await tx.plot.update({
-          where: { id: plot.id },
-          data: {  plantedAt, version: { increment: 1 } },
+        const p = await tx.plot.updateMany({
+          where: { id: plot.id, version: plot.version },
+          data: { plantedAt, version: { increment: 1 } },
         });
+        if (p.count === 0 ) throw versionConflict(await toDetail(plot));
       }
       return created;
     });
@@ -1038,10 +1014,11 @@ fieldRouter.patch(
       });
       if (updated.count === 0) return null;
       if (plantedAt) {
-        await tx.plot.update({
-          where: { id: plot.id },
+        const p = await tx.plot.updateMany({
+          where: { id: plot.id, version: plot.version },
           data: { plantedAt, version: { increment: 1 } },
         });
+        if (p.count === 0 ) throw versionConflict(await toDetail(plot));
       }
       return tx.plotActivity.findUniqueOrThrow({ where: { id: activityId } });
     });
