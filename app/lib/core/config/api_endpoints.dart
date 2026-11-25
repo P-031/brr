@@ -37,4 +37,10 @@ class ApiEndpoints {
 
   /// จุดเสี่ยงภัยพิบัติล่าสุด — หน้าฉบับร่างดาวน์โหลดมา merge เก็บในเครื่อง
   static const String riskPoints = '/risk-points';
+
+  /// การแจ้งเตือนของผู้ใช้ — GET คืน {unread, items[]}
+  static const String notifications = '/notifications';
+
+  /// ทำเครื่องหมายอ่านแล้วทั้งหมด — POST คืน {unread: 0}
+  static const String notificationsRead = '/notifications/read';
 }

@@ -25,6 +25,18 @@ class ParcelDetailViewModel extends ChangeNotifier {
   final Parcel parcel;
   final ParcelService _service;
 
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _safeNotify() {
+    if (!_disposed) notifyListeners();
+  }
+
   Future<Map<String, dynamic>?>? _detail;
 
   /// `/plots/:id` — cache future เดียวกันให้ sheet/detail/edit ใช้ร่วม
@@ -269,7 +281,7 @@ class ParcelDetailViewModel extends ChangeNotifier {
       return true;
     }
     _detail = _service.fetchParcelDetail(parcel.id);
-    notifyListeners();
+    _safeNotify();
     return false;
   }
 

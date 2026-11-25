@@ -582,8 +582,14 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
       }
     }
     if (_selected == 'แก้ไขชาวไร') {
-      if (_plotCodeCtrl.text.trim().isEmpty) {
+      final code = _plotCodeCtrl.text.trim();
+      if (code.isEmpty) {
         return 'กรุณากรอกรหัสแปลงใหม่';
+      }
+      // backend บังคับ newPlotCode เป็นตัวเลข ≤10 หลัก — เช็กก่อน
+      // ส่งไม่งั้นคำขอโดน 400 ทั้งที่กรอกครบแล้ว
+      if (!RegExp(r'^\d{1,10}$').hasMatch(code)) {
+        return 'รหัสแปลงต้องเป็นตัวเลข (ไม่เกิน 10 หลัก)';
       }
       if (_newFarmer == null) return 'กรุณาเลือกชาวไร่คนใหม่';
     }

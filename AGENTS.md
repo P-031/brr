@@ -105,7 +105,18 @@ cd D:\BRR\brr\backend && npx tsc --noEmit    # verify ฝั่ง backend
 
 ## 6. Home
 
-`home_view.dart` — เมนู: วัดพื้นที่ / แผนที่แปลง / กิจกรรมแปลง (ใหม่) + header `assets/images/home_header.jpg`
+`home_view.dart` — เมนู launcher ในการ์ดเทา: tile เป็น **ภาพ PNG** (`assets/icons/emoji_u*.png` Twemoji, ขนาด tile 80px) วางใน `Row`/`Expanded`; ตอนนี้จัดเป็น **list ไหลแถวละ 2 ช่อง** ผ่าน `_menuRows([...])` — เพิ่มเมนู=เพิ่ม tile ใน list บรรทัดเดียว; ลำดับ officer: [อนุมัติคำขอแปลง, วัดพื้นที่, แผนที่แปลงทั้งหมด], farmer ไม่มีใบอนุมัติ; tile แยกเป็น method `_approvalTile`/`_measureTile`/`_mapTile`; ใต้การ์ดเทาเป็น `_MenuCard` ภาพใหญ่ (กิจกรรมแปลง)
+- กระดิ่งแจ้งเตือน header: badge แสดงเลข unread + จุดแดงเมื่อมี failed edits (`FailedEditsViewModel.countListenable`)
+- `brrAppBar` (`core/widgets/brr_app_bar.dart`) — AppBar กลางทั้งแอปมี **พื้นหลังรูป** (`assets/images/appbar_new_18780840.jpg` โดรนมุมสูง) + blur sigma 2.2 + overlay ดำ 0.28; header ที่สร้างเอง (เช่นหน้าสถานะแปลง) ใช้ helper `brrHeaderBackdrop` ชุดเดียวกัน
+
+## 6.5 ฟีเจอร์ "อนุมัติคำขอแปลง" (`features/parcel_status`) — officer only
+
+- `views/request_approval_view.dart` — หน้าตัดสินคำขอ "รออนุมัติ": การ์ดเทา `grey.shade200` + ขอบ `grey.shade400` 1.5; แสดง ชื่อแปลง#code/ปีการผลิต/ชาวไร่/พื้นที่(ไร่-งาน-ตร.วา ผ่าน `Parcel.formatThaiArea`)/โดย/วันที่ + **detailRows ทุกฟิลด์** (model `plot_request.dart` getter `detailRows` คืน (label,value) — label หลักเปลี่ยนตาม kind: status→'สถานะที่ขอ', edit→'สิ่งที่ขอแก้ไข'); ปุ่ม ไม่อนุมัติ=แดงเต็ม `red.shade700` ฟอนต์ขาว + อนุมัติ=เขียว (ไอคอน Material `Icons.cancel`/`check_circle` ทึบ size 28); confirm dialog "ตัดสินแล้วเปลี่ยนไม่ได้" → PATCH → การ์ดหาย + snackbar; busy disable ต่อใบ
+- `ParcelStatusViewModel`: `pending` getter + `decideRequest(id,status)`; `ParcelService.updateRequestStatus` → `PATCH /plot-requests/:id`
+- backend: GET `/plot-requests` ตอนนี้แนบ `farmerName`+`areaSqm` (include plot.farmer.displayName+areaSqm ทั้ง GET และ PATCH — อย่าลืมทั้งสองจุด); PATCH officer-only ครั้งเดียว (409 ถ้าตัดสินแล้ว)
+- ทางเข้า: tile หน้า Home (officer) + เมนู "อนุมัติคำขอแปลง" รายการแรกใน `menu_view.dart` — gate `user?.isOfficer` (role จาก `realm_access.roles` ใน access token เท่านั้น — **id_token ไม่มี realm_access**)
+- toolbar เหนือ list ทั้งสองหน้า (สถานะแปลง+อนุมัติ): `[≡ ใหม่สุด/เก่าสุด]` TextButton Iconsax.sort + `Icons.autorenew` refresh — sort `_newestFirst` ใน view state
+- **บัญชี test**: officer1=OFFICER, farmer1=FARMER (role ใน DB + Keycloak realm role 'officer'/'farmer'); เช็ก session จริงผ่าน Keycloak admin API `/admin/realms/brr/clients/{id}/user-sessions` (admin/admin)
 
 ## 7. ข้อมูล seed
 
@@ -121,6 +132,12 @@ cd D:\BRR\brr\backend && npx tsc --noEmit    # verify ฝั่ง backend
 - Emulator เปิด `flutter emulators --launch` อาจ exit 1 ถ้ามี AVD เดิมรันอยู่ — เช็ก `adb devices` ก่อน ใช้ตัวเดิมได้เลย
 - Google Maps บน emulator มี log Play services เยอะ — เป็น environmental ไม่ใช่บั๊กแอป
 - หมุดบนแผนที่ย่อทับกันหนาแน่นตอนซูมออก — เคยลองทำ clustering แล้ว **ผู้ใช้ reject** (ใช้ยากสำหรับคนทั่วไป) revert เป็นแสดงทุกหมุดเดี่ยวเหมือนเดิม — ห้ามเพิ่ม clustering กลับเว้นแต่สั่งใหม่
+- **ตัวอักษรล่องหนในสตริงไทย** — ใส่ word joiner `\u2060` กลางคำ (เช่น 'วัน\u2060ที่') กัน Flutter ตัดบรรทัดกลางคำ + NBSP `\u00A0` ล็อกคำกับตัวเลข; เขียนด้วย escape ในโค้ด ห้ามวางตัวล่องหนดิบ (grep/sed match ไม่เจอ ต้องแก้ผ่าน python ตามเลขบรรทัด)
+- **asset ใหม่ต้อง restart แอป** — hot reload ไม่โหลดไฟล์ใน assets/ ที่เพิ่งเพิ่มใน pubspec
+- มีสอง working tree: `D:\BRR\brr` (ทำงานจริง — user build จากนี่) vs `D:\brr\brr-merge` (เก่า/stale — อย่าแก้ที่นั่น)
+- Twemoji PNG: `cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/72x72/{codepoint}.png` (GitHub raw เข้าไม่ได้ ใช้ jsdelivr); SVG brand icon ผ่าน Iconify API + `flutter_svg`
+- Keycloak: id_token **ไม่มี** realm_access — role ต้องอ่านจาก access token เท่านั้น; session restore offline ที่ profile มาจาก id_token อย่างเดียวจะ role หาย
+- ไอคอน Flaticon ใน `assets/icons/tape_*.png` ต้อง attribution ตาม license — ยังไม่ได้ทำ ถ้าใช้จริงต้องเพิ่ม credit ในแอป
 
 ## 9. ข้อตกลงกับผู้ใช้
 
@@ -129,4 +146,6 @@ cd D:\BRR\brr\backend && npx tsc --noEmit    # verify ฝั่ง backend
 - **หลังแก้โค้ด: แจ้งเฉยๆ ไม่ build/install ให้** — เขาทำเอง (`flutter build apk --release` + adb install)
 - **MVVM เคร่งครัดทุกงาน (สั่งโดยตรง ห้ามลืม)** — view ห้ามเห็น/เรียก service, store, ApiClient ตรงเด็ดขาด (เข้าถึงผ่าน VM method เท่านั้น); state ทุกชนิดอยู่ใน viewmodel/หรือ data layer — ห้ามประกาศ global notifier/state ในไฟล์ view; VM ใหม่สร้างผ่าน `forContext(ctx)` pattern เดิม (หยิบ ApiClient จาก Provider root ไม่ใช่ส่งผ่าน view); model เป็น pure data; feature ใหม่ทำโครง `data/models/viewmodels/views` ให้ครบ
 - ข้อมูลตัวเลือก/ฟิลเตอร์ต้องมาจาก backend เสมอ ห้าม hardcode
+- **อ่านง่ายบนจอกลางแจ้ง (สั่งโดยตรง)** — ใช้ฟอนต์ใหญ่พอ (body ≥15-16) + สีเข้ม (black87/black) ไม่ใช้เทาจาง black45/black54 กับข้อความสำคัญ; ปุ่ม/ไอคอนต้องดูเป็น action ชัดเจน
+- **สีการ์ดต้องต่างจากพื้นหลังชัดเจน (สั่งโดยตรง)** — scaffold ขาว การ์ดอย่าใช้ขาวล้วน ใช้เทาอ่อน (เช่น grey.shade200 ตามการ์ดเมนูหลัก) หรือโทนที่ตัดกับพื้นเสมอ
 - preserve geometry fidelity, cursor pagination (ห้ามโหลดหลักหมื่นเข้า RAM), สิทธิ์ farmer/officer

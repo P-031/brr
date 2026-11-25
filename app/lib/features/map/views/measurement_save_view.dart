@@ -1185,7 +1185,6 @@ class _PickerSheetState extends State<_PickerSheet> {
               const SizedBox(height: 12),
               TextField(
                 textAlign: TextAlign.start,
-                autofocus: true,
                 style: const TextStyle(fontSize: 18),
                 onChanged: (v) => setState(() => _q = v),
                 decoration: InputDecoration(
@@ -1359,7 +1358,6 @@ class _MultiPickerSheetState extends State<_MultiPickerSheet> {
               const SizedBox(height: 12),
               TextField(
                 textAlign: TextAlign.start,
-                autofocus: true,
                 style: const TextStyle(fontSize: 18),
                 onChanged: (v) => setState(() => _q = v),
                 decoration: InputDecoration(
@@ -1464,7 +1462,7 @@ class _SheetError extends StatelessWidget {
           const SizedBox(height: 8),
           TextButton.icon(
             onPressed: onRetry,
-            icon: const Icon(Iconsax.refresh, size: 18),
+            icon: const Icon(Icons.autorenew, size: 18),
             label: const Text('ลองใหม่'),
           ),
         ],
