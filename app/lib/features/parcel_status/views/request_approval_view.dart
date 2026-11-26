@@ -7,6 +7,7 @@ import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/parcel_status/models/plot_request.dart';
 import 'package:brr/features/parcel_status/viewmodels/parcel_status_viewmodel.dart';
+import 'package:brr/core/widgets/error_retry_view.dart';
 
 /// หน้าตัดสินคำขอ — เข้าได้เฉพาะ OFFICER (เมนูกันไว้ + backend
 /// บังคับ 403 อีกชั้น) แสดงเฉพาะคำขอ "รออนุมัติ"; กดอนุมัติ/
@@ -146,16 +147,7 @@ class _BodyState extends State<_Body> {
             child: vm.loading
                 ? const Center(child: CircularProgressIndicator())
                 : vm.requestsError != null
-                ? Center(
-                    child: TextButton.icon(
-                      onPressed: vm.load,
-                      icon: const Icon(Icons.autorenew, size: 18),
-                      label: const Text(
-                        'โหลดรายการไม่สำเร็จ — ลองใหม่',
-                        style: TextStyle(fontSize: 17),
-                      ),
-                    ),
-                  )
+                ? ErrorRetryView('โหลดรายการไม่สำเร็จ', onRetry: vm.load)
                 : pending.isEmpty
                 ? const Center(
                     child: Text(

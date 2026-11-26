@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
+import 'package:brr/core/widgets/error_retry_view.dart';
 import 'package:brr/features/map/models/parcel.dart' show ParcelPage;
 import 'package:brr/features/map/viewmodels/plot_download_viewmodel.dart';
 import 'package:brr/features/map/widgets/map_skeleton.dart';
@@ -155,27 +156,19 @@ class _DownloadBody extends StatelessWidget {
     String title,
     VoidCallback retry, {
     VoidCallback? cacheFallback,
-  }) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(Iconsax.warning_2, color: Colors.red, size: 40),
-        const SizedBox(height: 8),
-        Text(title),
-        const SizedBox(height: 8),
-        TextButton.icon(
-          onPressed: retry,
-          icon: const Icon(Icons.autorenew, size: 18),
-          label: const Text('ลองใหม่'),
-        ),
-        if (cacheFallback != null)
-          TextButton.icon(
+  }) => ErrorRetryView(
+    title,
+    onRetry: retry,
+    fallback: cacheFallback == null
+        ? null
+        : TextButton.icon(
             onPressed: cacheFallback,
-            icon: const Icon(Iconsax.archive, size: 18),
-            label: const Text('ใช้ข้อมูลที่บันทึกไว้'),
+            icon: const Icon(Iconsax.archive, size: 26),
+            label: const Text(
+              'ใช้ข้อมูลที่บันทึกไว้',
+              style: TextStyle(fontSize: 17),
+            ),
           ),
-      ],
-    ),
   );
 
   Widget _content(PlotDownloadViewModel vm) {
@@ -202,8 +195,7 @@ class _DownloadBody extends StatelessWidget {
           title: 'เลือกทั้งหมด',
           subtitle: null,
           selected: vm.selected.length == years.length,
-          onTap: () =>
-              vm.toggleAll(vm.selected.length != years.length),
+          onTap: () => vm.toggleAll(vm.selected.length != years.length),
         ),
         const SizedBox(height: 10),
         for (final e in years) ...[
@@ -212,8 +204,7 @@ class _DownloadBody extends StatelessWidget {
             title: e.key ?? _noYear,
             subtitle: '${e.value} แปลง',
             selected: vm.selected.contains(e.key),
-            onTap: () =>
-                vm.toggleYear(e.key, !vm.selected.contains(e.key)),
+            onTap: () => vm.toggleYear(e.key, !vm.selected.contains(e.key)),
           ),
           const SizedBox(height: 10),
         ],
@@ -258,9 +249,7 @@ class _DownloadBody extends StatelessWidget {
                   title,
                   style: TextStyle(
                     fontSize: 17,
-                    fontWeight: selected
-                        ? FontWeight.w700
-                        : FontWeight.w500,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     color: selected ? AppColors.green : Colors.black87,
                   ),
                 ),
@@ -269,9 +258,7 @@ class _DownloadBody extends StatelessWidget {
                     subtitle,
                     style: TextStyle(
                       fontSize: 14,
-                      color: selected
-                          ? AppColors.green
-                          : Colors.black54,
+                      color: selected ? AppColors.green : Colors.black54,
                     ),
                   ),
               ],

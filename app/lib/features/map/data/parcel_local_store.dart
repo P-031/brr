@@ -130,8 +130,9 @@ class ParcelLocalStore {
   // ---- ไฟล์ cache payload ดาวน์โหลด (เขียน/อ่านอย่างเดียว —
   // parse + merge ร่างเป็นหน้าที่ของ service) ----
 
-  Future<File> _cacheFile() async =>
-      File('${(await getApplicationDocumentsDirectory()).path}/${_k(_cacheName)}');
+  Future<File> _cacheFile() async => File(
+    '${(await getApplicationDocumentsDirectory()).path}/${_k(_cacheName)}',
+  );
 
   /// body ดิบของ /plots/map ครั้งล่าสุด — null ถ้าไม่เคยดาวน์โหลด
   Future<String?> readParcelCache() async {
@@ -155,8 +156,9 @@ class ParcelLocalStore {
     } catch (_) {}
   }
 
-  Future<File> _metaCacheFile() async =>
-      File('${(await getApplicationDocumentsDirectory()).path}/${_k(_metaCacheName)}');
+  Future<File> _metaCacheFile() async => File(
+    '${(await getApplicationDocumentsDirectory()).path}/${_k(_metaCacheName)}',
+  );
 
   /// body ดิบของ /meta/options ครั้งล่าสุด — null ถ้าไม่เคยโหลดสำเร็จ
   Future<String?> readMetaOptions() async {
@@ -576,7 +578,15 @@ class ParcelLocalStore {
       final i = items.indexWhere((a) => a['id'] == activityId);
       if (i >= 0) {
         entry['createdAt'] = items[i]['createdAt'];
-        entry['submitStatus'] = items[i]['submitStatus'] ?? 'pending';
+        // รายการที่ส่งแล้วถูกแก้ — ต้องนำส่งซ้ำ (PATCH ทับของเดิม
+        // บน server) เลยกลับไปคิว 'pending' ไม่ใช่ค้างเป็น 'sent'
+        // แบบเงียบๆ; version ของ server เก็บไว้ใช้ PATCH ต่อ
+        entry['submitStatus'] = items[i]['submitStatus'] == 'sent'
+            ? 'pending'
+            : items[i]['submitStatus'] ?? 'pending';
+        if (items[i]['version'] is int) {
+          entry['version'] = items[i]['version'];
+        }
         // ร่างเก่าอาจยังไม่มี serverId (สร้างก่อน schema นี้) —
         // คงของเดิมถ้ามี ไม่งั้น dedup ฝั่ง server พัง
         entry['serverId'] = items[i]['serverId'] ?? _newUuid();
@@ -689,6 +699,15 @@ class ParcelLocalStore {
     await prefs.remove(_k(_activitySeenKey));
   }
 
+  /// กิจกรรมรายการเดียวจากเครื่อง — caller ต้องอ่านก่อนลบ
+  /// (ดู serverId/submitStatus ว่าต้องคิว DELETE ฝั่ง server ไหม)
+  Future<Map<String, dynamic>?> activityById(String id) async {
+    for (final a in await _loadActivities()) {
+      if (a['id'] == id) return a;
+    }
+    return null;
+  }
+
   /// ลบกิจกรรมในเครื่อง + ลบรูปที่ persist ไว้ตามรายการด้วย
   /// กันไฟล์รกค้างในเครื่อง
   Future<void> removeActivityDraft(String id) => _serialized(() async {
@@ -731,15 +750,24 @@ class ParcelLocalStore {
 
   /// อัปเดต submitStatus ของกิจกรรม (pending/queued/failed/sent) —
   /// หน้านำส่งใช้แยก tab ตามสถานะนี้
-  Future<void> setActivitySubmitStatus(String id, String status) =>
-      _serialized(() async {
-        final prefs = await SharedPreferences.getInstance();
-        final items = await _loadActivities();
-        final i = items.indexWhere((a) => a['id'] == id);
-        if (i < 0) return;
-        items[i] = {...items[i], 'submitStatus': status};
-        await prefs.setString(_k(_activityKey), jsonEncode(items));
-      });
+  Future<void> setActivitySubmitStatus(
+    String id,
+    String status, {
+    int? version,
+  }) => _serialized(() async {
+    final prefs = await SharedPreferences.getInstance();
+    final items = await _loadActivities();
+    final i = items.indexWhere((a) => a['id'] == id);
+    if (i < 0) return;
+    items[i] = {
+      ...items[i],
+      'submitStatus': status,
+      // version ที่ server คืนตอนรับ — guard ของ PATCH/DELETE
+      // รอบถัดไป + ตัวบอกว่ารายการนี้อยู่บน server แล้ว
+      'version': ?version,
+    };
+    await prefs.setString(_k(_activityKey), jsonEncode(items));
+  });
 
   // ---- จุดเสี่ยงภัยพิบัติ — เก็บลงเครื่องก่อน รอ endpoint backend ----
 

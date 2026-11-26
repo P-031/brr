@@ -189,8 +189,7 @@ class MapViewModel extends ChangeNotifier {
   /// กลุ่มตัด/บำรุง = caneGroup มีคำ "ตัด"/"บำรุง"
   bool _matchesFilters(Parcel p) {
     final meta = p.meta ?? const {};
-    if (_filterYears.isNotEmpty &&
-        !_filterYears.contains(p.productionYear)) {
+    if (_filterYears.isNotEmpty && !_filterYears.contains(p.productionYear)) {
       return false;
     }
     if (_filterZones.isNotEmpty &&
@@ -228,13 +227,15 @@ class MapViewModel extends ChangeNotifier {
   List<String> _metaOptions(String key, {String? contains}) {
     final out = <String>{
       for (final p in _parcels)
-        if (!p.isDraft && '${p.meta?[key] ?? ''}'.isNotEmpty)
-          '${p.meta![key]}',
+        if (!p.isDraft && '${p.meta?[key] ?? ''}'.isNotEmpty) '${p.meta![key]}',
     };
     final list = out.toList()..sort();
     return contains == null
         ? list
-        : [for (final v in list) if (v.contains(contains)) v];
+        : [
+            for (final v in list)
+              if (v.contains(contains)) v,
+          ];
   }
 
   /// apply ครั้งเดียวจาก filter sheet — invalidate+notify รอบเดียว
@@ -468,9 +469,10 @@ class MapViewModel extends ChangeNotifier {
   }
 
   /// VM ของ flow ข้อมูลแปลง (info sheet → รายละเอียด → เมนูแก้ไข) —
-  /// สร้างต่อแปลงที่แตะ แชร์ service/token เดียวกัน
-  ParcelDetailViewModel detailVmFor(Parcel p) =>
-      ParcelDetailViewModel(parcel: p, service: _service);
+  /// สร้างต่อแปลงที่แตะ แชร์ service/token เดียวกัน; รับ context
+  /// ให้ VM ปลายทางอ่าน session user เอง (เติม recordedBy ตอนบันทึก)
+  ParcelDetailViewModel detailVmFor(BuildContext context, Parcel p) =>
+      ParcelDetailViewModel.forContext(context, parcel: p, service: _service);
 
   /// VM ของหน้าดาวน์โหลด — แชร์ service เดียวกัน ไม่สร้างใหม่
   PlotDownloadViewModel createDownloadVm() => PlotDownloadViewModel(_service);

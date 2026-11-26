@@ -88,6 +88,8 @@ class PlotRequestEntry {
     add('รหัสแปลงใหม่', payload['newPlotCode']);
     add('ชาวไร่ใหม่', payload['newFarmer']);
     add('รหัสชาวไร่ใหม่', payload['newFarmerId']);
+    add('ปีการผลิตใหม่', payload['newProductionYear']);
+    add('เขตใหม่', payload['newZone']);
     add('กลุ่มบำรุง', payload['maintainGroup']);
     add('กลุ่มตัด', payload['harvestGroup']);
     return rows;

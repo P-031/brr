@@ -12,9 +12,7 @@ extension _MapInteractions on _MapBodyState {
     _set(() => _formOpen = true);
     final dvm = vm.createDownloadVm();
     final result = await Navigator.of(context).push<PlotDownloadResult>(
-      MaterialPageRoute(
-        builder: (_) => PlotDownloadView(viewModel: dvm),
-      ),
+      MaterialPageRoute(builder: (_) => PlotDownloadView(viewModel: dvm)),
     );
     dvm.dispose();
     if (!mounted) return;
@@ -300,7 +298,7 @@ extension _MapInteractions on _MapBodyState {
   /// meta หนักๆ ทำให้ดาวน์โหลดเร็วขึ้นมาก) — UI อยู่ใน
   /// parcel_info_sheet.dart
   void _showParcelInfo(Parcel p, MapViewModel vm) {
-    final dvm = vm.detailVmFor(p);
+    final dvm = vm.detailVmFor(context, p);
     showParcelInfoSheet(
       context,
       vm: dvm,

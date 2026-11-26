@@ -9,6 +9,7 @@ import 'package:latlong2/latlong.dart' as ll;
 import 'package:provider/provider.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
+import 'package:brr/core/widgets/error_retry_view.dart';
 import 'package:brr/core/widgets/plot_filter_sheet.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/viewmodels/map_viewmodel.dart';
@@ -22,7 +23,6 @@ import 'package:brr/features/map/widgets/parcel_info_sheet.dart';
 import 'package:brr/features/map/widgets/risk_point_sheet.dart';
 part 'map_view_interactions.dart';
 part 'map_view_sections.dart';
-
 
 /// Area-measurement screen — plots parcel boundaries from the backend
 /// as polygons + pins, and supports drafting a new parcel by tapping
@@ -121,7 +121,6 @@ class _MapBodyState extends State<_MapBody> {
     }
   }
 
-
   /// Numbered green-pin bitmaps for draft points — สีเดียวกับเส้น
   /// polygon ที่กำลังวาด/ร่างไว้ (เขียว=ร่าง ฟ้า=บันทึกไม่มีสถานะ)
   final _pinIcons = <int, BitmapDescriptor>{};
@@ -173,7 +172,6 @@ class _MapBodyState extends State<_MapBody> {
   List<Parcel>? _polySrc;
   Map<String, String>? _riskSrc;
   Set<Polygon> _polyCache = const {};
-
 
   /// Renders a numbered green pin (ring + white bold index) as a
   /// marker bitmap — draft pins show their tap order like stakes.
@@ -228,7 +226,6 @@ class _MapBodyState extends State<_MapBody> {
     });
   }
 
-
   /// Fallback camera — Surin area, matches the mock parcels' location.
   static const _initialCamera = CameraPosition(
     target: LatLng(14.995, 103.113),
@@ -252,7 +249,6 @@ class _MapBodyState extends State<_MapBody> {
 
   /// Last GPS fix the camera already followed (walk mode).
   ll.LatLng? _followedFix;
-
 
   @override
   Widget build(BuildContext context) {
@@ -284,19 +280,7 @@ class _MapBodyState extends State<_MapBody> {
                   parcelBrowser: widget.parcelBrowser,
                 )
               : vm.error != null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(vm.error!),
-                      const SizedBox(height: 12),
-                      OutlinedButton(
-                        onPressed: vm.load,
-                        child: const Text('ลองใหม่'),
-                      ),
-                    ],
-                  ),
-                )
+              ? ErrorRetryView(vm.error!, onRetry: vm.load)
               : Stack(
                   children: [
                     // GoogleMap อยู่ใน tree ตลอด — ตอนฟอร์ม/sheet ทับ
@@ -427,15 +411,15 @@ class _MapBodyState extends State<_MapBody> {
                       _viewportErrorBar(vm),
                     // Back button floats over the map (no AppBar —
                     // the map runs edge-to-edge under the status bar).
-                      _backButton(),
+                    _backButton(),
                     // แถวบน: ช่องค้นหาแปลง + ปุ่มฟิลเตอร์ปีการผลิต
                     // (ค้นหากรอง polygon ที่แสดง / ปีกรองเหมือนเดิม)
-                      _searchBar(vm),
+                    _searchBar(vm),
                     // ประเภทแผนที่ + เข็มทิศ + GPS — Google-Maps-style
                     // controls; structured so a backend-driven config
                     // can replace the local state later.
                     // โหมดวัดมีแถบล่างลอยทับ — ยกปุ่มขึ้นเหนือแถบ
-                      _controlButtons(vm),
+                    _controlButtons(vm),
                     // dropdown แนะนำใต้ช่องค้นหา — แปลงที่ match
                     // สูงสุด 8 รายการ (เห็น ~5 แถว เลื่อนดูได้) แตะ =
                     // zoom ไปแปลงนั้น; วางหลังคอลัมน์ปุ่มลอยเพื่อให้
@@ -457,8 +441,7 @@ class _MapBodyState extends State<_MapBody> {
                       _emptyDownloadPrompt(vm),
                     // Overlay กันกดซ้ำระหว่าง POST /plots — ครอบทั้ง
                     // แผนที่จนกว่าบันทึกจะเสร็จ
-                    if (vm.saving)
-                      _savingOverlay(),
+                    if (vm.saving) _savingOverlay(),
                     // แถบวัดลอยทับขอบล่างแผนที่ — แผง GPS เลื่อนขึ้นมา
                     // ครอบบนแผนที่โดยไม่บีบ platform view (จุดหน่วง
                     // หลัก: resize GoogleMap ทุกเฟรมลาก)

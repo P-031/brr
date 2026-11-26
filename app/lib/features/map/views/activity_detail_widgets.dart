@@ -343,7 +343,6 @@ extension _ActivityDetailWidgets on _ActivityDetailViewState {
     ];
 
     try {
-      final user = context.read<AuthViewModel>().user;
       await widget.vm.saveActivityDraft(
         photoPaths: _photos,
         detailPending: draft,
@@ -391,8 +390,6 @@ extension _ActivityDetailWidgets on _ActivityDetailViewState {
         seedCaneNote: num(_seedNoteCtrl),
         suggestion: num(_suggestionCtrl),
         activityId: widget.draft?['id']?.toString(),
-        recordedBy: user?.displayName,
-        recordedByRole: user?.role,
         plantedAt: iso(planted),
       );
       if (mounted) {
@@ -553,7 +550,10 @@ extension _ActivityDetailWidgets on _ActivityDetailViewState {
           ],
         ),
         const SizedBox(height: 4),
-        _roundLine('วันที่ใส่', r.date == null ? '—' : _ActivityDetailViewState._fmtThai(r.date!)),
+        _roundLine(
+          'วันที่ใส่',
+          r.date == null ? '—' : _ActivityDetailViewState._fmtThai(r.date!),
+        ),
         _roundLine('อัตรา (กก./ไร่)', r.rate ?? '—'),
         _roundLine('สูตรปุ๋ย NPK', r.npk ?? '—'),
       ],

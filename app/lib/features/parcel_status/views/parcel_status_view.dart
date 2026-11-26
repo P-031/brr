@@ -10,6 +10,7 @@ import 'package:brr/features/map/widgets/parcel_outline.dart';
 import 'package:brr/features/map/widgets/satellite_thumb.dart';
 import 'package:brr/features/parcel_status/models/plot_request.dart';
 import 'package:brr/features/parcel_status/viewmodels/parcel_status_viewmodel.dart';
+import 'package:brr/core/widgets/error_retry_view.dart';
 
 /// สถานะแปลง — scrollable status tabs + filtered parcel list.
 /// ชื่อ tab มาจาก backend (/meta/options → parcelStatuses) เสมอ;
@@ -95,12 +96,21 @@ class _BodyState extends State<_Body> {
               else if (vm.error != null)
                 Padding(
                   padding: const EdgeInsets.all(10),
-                  child: TextButton.icon(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
+                    ),
                     onPressed: vm.load,
-                    icon: const Icon(Icons.autorenew, size: 18),
+                    icon: const Icon(Icons.autorenew, size: 26),
                     label: const Text(
                       'โหลดสถานะไม่สำเร็จ — ลองใหม่',
-                      style: TextStyle(fontSize: 17),
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 )
@@ -156,39 +166,15 @@ class _BodyState extends State<_Body> {
           child: vm.requestsError != null
               // แถบ tab โหลดได้แต่ list ล้ม — แจ้ง + ให้ retry เฉพาะ
               // ส่วน list ไม่ทำทั้งหน้าเสีย
-              ? Center(
-                  child: TextButton.icon(
-                    onPressed: vm.load,
-                    icon: const Icon(Icons.autorenew, size: 18),
-                    label: const Text(
-                      'โหลดรายการไม่สำเร็จ — ลองใหม่',
-                      style: TextStyle(fontSize: 17),
-                    ),
-                  ),
-                )
+              ? ErrorRetryView('โหลดรายการไม่สำเร็จ', onRetry: vm.load)
               : vm.loading
               ? const Center(child: CircularProgressIndicator())
               : vm.error != null
               // แถบสถานะมาไม่ได้เลย — บอกสาเหตุกลางจอ ไม่ใช่โชว์
               // "ไม่มีข้อมูล" ทั้งที่ปัญหาคือติดต่อ server ไม่ได้
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        vm.error!.replaceFirst('Exception: ', ''),
-                        style: const TextStyle(fontSize: 18),
-                      ),
-                      TextButton.icon(
-                        onPressed: vm.load,
-                        icon: const Icon(Icons.autorenew, size: 18),
-                        label: const Text(
-                          'ลองใหม่',
-                          style: TextStyle(fontSize: 17),
-                        ),
-                      ),
-                    ],
-                  ),
+              ? ErrorRetryView(
+                  vm.error!.replaceFirst('Exception: ', ''),
+                  onRetry: vm.load,
                 )
               : items.isEmpty
               ? const Center(

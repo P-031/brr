@@ -62,7 +62,10 @@ class ParcelService {
   /// Bounding box covering Thailand — the backend clips to the
   /// caller's own parcels anyway.
   /// กรอบดาวน์โหลดเต็ม (ทั้งประเทศ) — fetch ครบแล้วครอบคลุมทุก viewport
-  static const fullBox = 'west=97&south=5&east=106&north=21&limit=50000';
+  // backend cap limit ที่ 2000/กรอบ (เคยรับ 50000 — เกินตอนนี้ 400);
+  // ถ้าแปลงรวมเกิน cap response ตั้ง truncated → coverage ไม่ถูก
+  // mark แล้ว viewport fetch เติมกรอบย่อยเองตอนเลื่อนแผนที่
+  static const fullBox = 'west=97&south=5&east=106&north=21&limit=2000';
 
   /// suffix กัน id ร่างชนเมื่อบันทึก 2 ครั้งใน microsecond เดียวกัน
   static int _draftSeq = 0;
@@ -289,8 +292,25 @@ class ParcelService {
   static Future<void> clearActivitySeen() =>
       ParcelLocalStore.clearActivitySeen();
 
-  /// ลบกิจกรรมในเครื่อง + ลบรูปที่ persist ไว้ตามรายการด้วย
-  Future<void> removeActivityDraft(String id) => _local.removeActivityDraft(id);
+  /// ลบกิจกรรมในเครื่อง + ลบรูปที่ persist ไว้ตามรายการด้วย;
+  /// รายการที่เคยขึ้น server แล้ว (ส่งสำเร็จ/มี version) คิว
+  /// DELETE /activities/:id ตามหลัง — ลบแต่ในเครื่องฝั่ง
+  /// server จะกลายเป็น record เรือนแม่
+  Future<void> removeActivityDraft(String id) async {
+    final act = await _local.activityById(id);
+    await _local.removeActivityDraft(id);
+    if (act == null) return;
+    final serverId = '${act['serverId'] ?? ''}';
+    final onServer = act['submitStatus'] == 'sent' || act['version'] is int;
+    if (!onServer || serverId.isEmpty) return;
+    final v = toIntOrNull(act['version']);
+    await _queuePendingEdit('${act['plotId'] ?? ''}', {
+      'activityId': serverId,
+      'version': ?v,
+    }, kind: 'activityDelete');
+    // ไม่รอผล — flush จัดการ retry/ออฟไลน์เองตามกลไกคิวเดิม
+    unawaited(flushPendingEdits());
+  }
 
   /// นำส่งกิจกรรมที่บันทึกในเครื่องขึ้นระบบ —
   /// `POST /plots/:id/activities` body = `{id: uuid(serverId),`
@@ -333,13 +353,25 @@ class ParcelService {
           'submitStatus',
           'plotId',
           'photos',
+          // version ของ server — ใช้ตัดสิน POST/PATCH เท่านั้น
+          // ห้ามรวมเข้า body เดี๋ยวหลุดไปเป็น field ใน detail
+          'version',
         }.contains(e.key))
           e.key: e.value,
       'photoCount': livePhotos.length,
     };
     final http.Response res;
     try {
-      res = await _api.postJson(ApiEndpoints.plotActivities(plotId), body);
+      // เคยส่งแล้ว (version merge มาจาก server) → PATCH ทับ
+      // ของเดิม; รายการใหม่ POST สร้าง record เหมือนเดิม
+      res = toIntOrNull(activity['version']) != null
+          ? await _patchActivity(
+              plotId,
+              serverId,
+              body,
+              toIntOrNull(activity['version'])!,
+            )
+          : await _api.postJson(ApiEndpoints.plotActivities(plotId), body);
     } on TransportException {
       // เน็ตหลุด/timeout — คิวไว้ส่งอัตโนมัติตอนเน็ตกลับ
       // (flushQueuedActivities) ไม่นับเป็น "ส่งไม่สำเร็จ"
@@ -356,9 +388,20 @@ class ParcelService {
     }
     if (res.statusCode == 200 || res.statusCode == 201) {
       // server รับแล้ว = สำเร็จ — เขียนสถานะลงเครื่องพลาด (ดิสก์เต็ม)
-      // ห้ามรายงาน fail ไม่งั้นผู้ใช้กดส่งซ้ำ → กิจกรรมซ้ำในระบบ
+      // ห้ามรายงาน fail ไม่งั้นผู้ใช้กดส่งซ้ำ → กิจกรรมซ้ำในระบบ;
+      // เก็บ version ที่ server คืนด้วย — เป็น guard ของ PATCH/
+      // DELETE รอบถัดไป + ตัวบอกว่ารายการอยู่บน server แล้ว
+      int? serverVersion;
       try {
-        await _local.setActivitySubmitStatus(actId, 'sent');
+        final j = jsonDecode(res.body);
+        if (j is Map) serverVersion = toIntOrNull(j['version']);
+      } catch (_) {}
+      try {
+        await _local.setActivitySubmitStatus(
+          actId,
+          'sent',
+          version: serverVersion,
+        );
       } catch (_) {}
       return;
     }
@@ -366,6 +409,47 @@ class ParcelService {
       await _local.setActivitySubmitStatus(actId, 'failed');
     } catch (_) {}
     throw Exception('นำส่งไม่สำเร็จ: ${_errorDetail(res)}');
+  }
+
+  /// กิจกรรมที่เคยส่งแล้วถูกแก้ — `PATCH /activities/:id` ด้วย
+  /// version (POST id เดิม backend คืนของเก่าไม่อัปเดต);
+  /// 404 = record บน server ถูกลบไปแล้ว → สร้างใหม่ด้วย POST;
+  /// 409 VERSION_CONFLICT → ดึง version สดจาก `current` ลองครั้งเดียว
+  Future<http.Response> _patchActivity(
+    String plotId,
+    String activityId,
+    Map<String, dynamic> body,
+    int version,
+  ) async {
+    // caller ยิงเฉพาะตอนออนไลน์อยู่แล้ว — กัน analyzer เฉยๆ
+    final api = _api;
+    if (api == null) throw StateError('ออฟไลน์อยู่');
+    final patchBody = <String, Object?>{
+      ...(Map<String, dynamic>.of(body)..remove('id')),
+      'version': version,
+    };
+    var res = await api.patchJson(ApiEndpoints.activity(activityId), patchBody);
+    if (res.statusCode == 404) {
+      return api.postJson(ApiEndpoints.plotActivities(plotId), body);
+    }
+    if (res.statusCode == 409) {
+      final j = jsonDecode(res.body);
+      final cur = j is Map ? j['current'] : null;
+      final fresh = cur is Map ? toIntOrNull(cur['version']) : null;
+      if (fresh != null) {
+        patchBody['version'] = fresh;
+        res = await api.patchJson(ApiEndpoints.activity(activityId), patchBody);
+      }
+    }
+    return res;
+  }
+
+  /// path ของ DELETE /activities/:id — version ที่รู้ล่าสุด
+  /// แนบเป็น query guard (backend: `?version=` ใส่ได้ไม่บังคับ)
+  String _activityDeletePath(Map<String, Object?> body) {
+    final v = toIntOrNull(body['version']);
+    final base = ApiEndpoints.activity('${body['activityId']}');
+    return v == null ? base : '$base?version=$v';
   }
 
   /// ส่งกิจกรรมที่คิวไว้ตอนออฟไลน์ขึ้นระบบอัตโนมัติ — เรียกเมื่อ
@@ -562,9 +646,7 @@ class ParcelService {
           body,
         );
         if (res.statusCode != 200) {
-          throw Exception(
-            'บันทึกสถานะแปลงตัดไม่สำเร็จ: ${_errorDetail(res)}',
-          );
+          throw Exception('บันทึกสถานะแปลงตัดไม่สำเร็จ: ${_errorDetail(res)}');
         }
       } on TransportException {
         await _queuePendingEdit(plotId, body, kind: 'cut');
@@ -991,8 +1073,19 @@ class ParcelService {
     Map<String, Object?> body, {
     String kind = 'patch',
   }) => _local.updatePendingEdits((items) async {
-    bool same(Map<String, dynamic> e) =>
-        e['plotId'] == id && '${e['kind'] ?? 'patch'}' == kind;
+    bool same(Map<String, dynamic> e) {
+      if (e['plotId'] != id || '${e['kind'] ?? 'patch'}' != kind) {
+        return false;
+      }
+      // คิวลบกิจกรรม — คนละ activityId = คนละรายการ ห้ามรวม
+      // (ลบ 2 กิจกรรมของแปลงเดียวแล้ว merge จะเหลือแค่ตัวท้าย)
+      if (kind == 'activityDelete') {
+        final eb = e['body'];
+        return eb is Map && '${eb['activityId']}' == '${body['activityId']}';
+      }
+      return true;
+    }
+
     // merge เฉพาะ patch (partial update) — kind ที่ส่ง body เต็ม
     // ชุดแบบ upsert (riskPoint) ต้องทับทั้งก้อน ไม่งั้นฟิลด์ที่
     // ผู้ใช้ลบออกในรอบใหม่จะติดกลับมาจากค่าที่คิวไว้ก่อนหน้า
@@ -1079,10 +1172,7 @@ class ParcelService {
             '${ApiEndpoints.plot(plotId)}/risk-point',
             body,
           ),
-          'cut' => await api.putJson(
-            '${ApiEndpoints.plot(plotId)}/cut',
-            body,
-          ),
+          'cut' => await api.putJson('${ApiEndpoints.plot(plotId)}/cut', body),
           'confirm' => await api.putJson(
             '${ApiEndpoints.plot(plotId)}/confirm',
             body,
@@ -1091,11 +1181,33 @@ class ParcelService {
             '${ApiEndpoints.plot(plotId)}/project',
             body,
           ),
+          'activityDelete' => await api.delJson(_activityDeletePath(body)),
           _ => await api.patchJson(ApiEndpoints.plot(plotId), body),
         };
       } catch (_) {
         // transport error — ยังออฟไลน์ เก็บตัวนี้+ที่เหลือไว้แล้วหยุด
         break;
+      }
+      // version ที่คิวไว้ตอนลบอาจ stale — 409 พร้อม `current`
+      // → ดึง version สดลองลบอีกครั้งเดียวเหมือน patch
+      if (kind == 'activityDelete' && res.statusCode == 409) {
+        try {
+          final j = jsonDecode(res.body);
+          final cur = j is Map ? j['current'] : null;
+          final fresh = cur is Map ? toIntOrNull(cur['version']) : null;
+          if (j is Map && j['code'] == 'VERSION_CONFLICT' && fresh != null) {
+            body['version'] = fresh;
+            res = await api.delJson(_activityDeletePath(body));
+          }
+        } catch (_) {
+          break;
+        }
+      }
+      // ไม่มีบน server อยู่แล้ว (ถูกลบไปก่อน) = เป้าหมายของ
+      // การลบสำเร็จแล้ว ไม่นับเป็น fail
+      if (kind == 'activityDelete' && res.statusCode == 404) {
+        sentKeys.add(key);
+        continue;
       }
       // version ที่คิวไว้ตั้งแต่ตอนแก้อาจ stale — server ตอบ 409
       // VERSION_CONFLICT พร้อมรายละเอียดปัจจุบันใน `current`
@@ -1116,7 +1228,8 @@ class ParcelService {
           break;
         }
       }
-      if (res.statusCode == 200) {
+      // DELETE คืน 204 (ไม่มี body) — นับเป็นสำเร็จเหมือน 200
+      if (res.statusCode == 200 || res.statusCode == 204) {
         sentKeys.add(key);
         continue;
       }

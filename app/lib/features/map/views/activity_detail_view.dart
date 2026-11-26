@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:provider/provider.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
@@ -12,7 +11,6 @@ import 'package:brr/core/widgets/discard_guard.dart';
 import 'package:brr/core/widgets/image_source_sheet.dart';
 import 'package:brr/core/widgets/option_popup.dart';
 import 'package:brr/core/widgets/thai_date_picker.dart';
-import 'package:brr/features/auth/viewmodels/auth_viewmodel.dart';
 import 'package:brr/features/map/models/activity_calc.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
@@ -307,10 +305,6 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
     return dt;
   }
 
-
-
-
-
   /// แถว label (ชิดขวา) + ช่องเทาแบบ dropdown ในการ์ด —
   /// [icon] ใช้วงกลมลูกศรลงสำหรับเลือก / ปฏิทินสำหรับวันที่
   /// label อยู่บน ช่องอยู่ล่างเต็มความกว้าง (สไตล์เดียวกับ
@@ -324,11 +318,6 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
     fontWeight: FontWeight.w600,
     color: Colors.black87,
   );
-
-
-
-
-
 
   /// decoration กรอบเทาเดียวกันของช่องพิมพ์ในฟอร์มนี้ —
   /// [filled]=กรอกข้อมูลแล้ว → กรอบเขียว
@@ -358,16 +347,6 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
           borderSide: const BorderSide(color: AppColors.gold, width: 2),
         ),
       );
-
-
-
-
-
-
-
-
-
-
 
   @override
   Widget build(BuildContext context) {
@@ -462,10 +441,7 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
                   onPressed: _saving ? null : () => _save(draft: true),
                   child: const Text(
                     'บันทึกลงเครื่อง (ฉบับร่าง)',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),

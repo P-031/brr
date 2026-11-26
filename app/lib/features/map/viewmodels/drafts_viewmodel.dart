@@ -298,7 +298,8 @@ class DraftsViewModel extends ChangeNotifier {
   }
 
   /// VM ของ flow ข้อมูลแปลง — view ใช้เปิด info sheet/หน้ารายละเอียด
-  /// โดยไม่แตะ ParcelService ตรงๆ (draft → detail resolve null)
-  ParcelDetailViewModel detailVmFor(Parcel p) =>
-      ParcelDetailViewModel(parcel: p, service: _service);
+  /// โดยไม่แตะ ParcelService ตรงๆ (draft → detail resolve null);
+  /// รับ context ให้ VM ปลายทางอ่าน session user เอง
+  ParcelDetailViewModel detailVmFor(BuildContext context, Parcel p) =>
+      ParcelDetailViewModel.forContext(context, parcel: p, service: _service);
 }
