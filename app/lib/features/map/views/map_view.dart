@@ -108,6 +108,8 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
     _searchFocus.addListener(() {
       if (mounted) setState(() {});
     });
+    // ประวัติค้นหาจากเครื่อง — dropdown โชว์ตอนช่องค้นหาว่าง
+    unawaited(context.read<MapViewModel>().loadSearchHistory());
     // Cap เวลารอ — GPS ไม่พร้อมภายใน 1.5วิ mount ไปก่อน
     // _initialLocate จะ animate ตำแหน่งตามมาเองเมื่อพร้อม
     Future.delayed(const Duration(milliseconds: 1500), () {
@@ -605,9 +607,12 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                     // สูงสุด 8 รายการ (เห็น ~5 แถว เลื่อนดูได้) แตะ =
                     // zoom ไปแปลงนั้น; วางหลังคอลัมน์ปุ่มลอยเพื่อให้
                     // ทับเหนือปุ่มเสมอ
-                    if (vm.searchQuery.isNotEmpty &&
-                        vm.searchSuggestions.isNotEmpty &&
-                        _searchFocus.hasFocus)
+                    if (_searchFocus.hasFocus &&
+                        ((vm.searchQuery.isNotEmpty &&
+                                (vm.searchSuggestions.isNotEmpty ||
+                                    vm.coordQuery != null)) ||
+                            (vm.searchQuery.isEmpty &&
+                                vm.searchHistory.isNotEmpty)))
                       _searchSuggestions(vm),
                     // Overlay กันกดซ้ำระหว่าง POST /plots — ครอบทั้ง
                     // แผนที่จนกว่าบันทึกจะเสร็จ

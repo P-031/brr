@@ -64,7 +64,7 @@ class MeasurementSaveView extends StatefulWidget {
 class _MeasurementSaveState extends State<MeasurementSaveView> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
-  final _yearCtrl = TextEditingController();
+  String? _year;
   final _rootCtrl = TextEditingController();
   final _seqCtrl = TextEditingController();
   final _lossCtrl = TextEditingController();
@@ -112,7 +112,7 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
       String? e(String k) => p.meta?.str(k);
 
       _nameCtrl.text = p.name.replaceAll(RegExp(r'\s*#\d+\s*$'), '');
-      _yearCtrl.text = p.productionYear ?? s('productionYear');
+      _year = _normYear(p.productionYear ?? e('productionYear'));
       _rootCtrl.text = s('rootNo');
       _seqCtrl.text = s('sequenceNo');
       _lossCtrl.text = s('lossRai');
@@ -151,7 +151,6 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
   String _formSig() => [
     for (final c in [
       _nameCtrl,
-      _yearCtrl,
       _rootCtrl,
       _seqCtrl,
       _lossCtrl,
@@ -159,6 +158,7 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
       _noteCtrl,
     ])
       c.text,
+    '$_year',
     '$_project',
     '$_zone',
     '$_province',
@@ -184,7 +184,6 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
   @override
   void dispose() {
     _nameCtrl.dispose();
-    _yearCtrl.dispose();
     _rootCtrl.dispose();
     _seqCtrl.dispose();
     _lossCtrl.dispose();
@@ -197,6 +196,7 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
   /// TextFormField เลยเช็กช่องเลือกเองแล้วขึ้นกรอบแดงผ่าน
   /// `_showErrors` (ทุกช่องบังคับ ยกเว้นข้อเสนอแนะ)
   List<String> get _missing => [
+    if (_year == null) 'ปีการผลิต',
     if (_officer == null) 'นักส่งเสริมผู้ดูแล',
     if (_project == null) 'โครงการส่งเสริม',
     if (widget.isOfficer && _farmerId == null) 'ชาวไร่',
@@ -230,7 +230,7 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
         return;
       }
     }
-    final yearText = _yearCtrl.text.trim();
+    final yearText = _normYear(_year) ?? '';
     var name = _nameCtrl.text.trim();
     // ร่างที่ยังไม่ตั้งชื่อ — ตั้งให้อัตโนมัติจากเวลาบันทึก
     // ไม่งั้นการ์ดในหน้าฉบับร่างจะว่างเปล่าจำไม่ได้
@@ -271,6 +271,31 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
         draft: draft,
       ),
     );
+  }
+
+  /// ร่างเก่าเซฟปีเป็นเลขล้วน ("2568") — normalize เป็น "2568/69"
+  /// ให้ตรง format backend; ค่าอื่นผ่านตรงๆ
+  String? _normYear(String? v) {
+    final t = v?.trim();
+    if (t == null || t.isEmpty) return null;
+    if (RegExp(r'^\d{4}$').hasMatch(t)) {
+      final y = int.tryParse(t);
+      if (y != null) {
+        return '$y/${((y + 1) % 100).toString().padLeft(2, '0')}';
+      }
+    }
+    return t;
+  }
+
+  /// ปีการผลิตสำรองเมื่อ backend ไม่มี productionYears ส่งมา
+  /// (server เก่า/เน็ตหลุดครั้งแรก) — สร้างจาก พ.ศ.ปัจจุบันแบบ
+  /// "2569/70" ช่วงย้อน-ปัจจุบัน-ล่วงหน้า ให้กรอกฟอร์มต่อได้
+  List<String> _fallbackYears() {
+    final by = DateTime.now().year + 543;
+    return [
+      for (var y = by - 1; y <= by + 2; y++)
+        '$y/${((y + 1) % 100).toString().padLeft(2, '0')}',
+    ];
   }
 
   /// เป้าหมายผลผลิตรวม = ตัน/ไร่ × พื้นที่(ไร่).
@@ -362,13 +387,18 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
                 const SizedBox(height: 24),
                 _tf(_nameCtrl, 'ชื่อแปลง', Iconsax.edit, required: true),
                 const SizedBox(height: 16),
-                _tf(
-                  _yearCtrl,
+                _picker(
                   'ปีการผลิต',
                   Icons.calendar_today,
-                  required: true,
-                  keyboard: TextInputType.number,
-                  formatters: const [DigitFormatter()],
+                  () => _items(
+                    _pick(
+                      (o) => o.productionYears.isNotEmpty
+                          ? o.productionYears
+                          : _fallbackYears(),
+                    ),
+                  ),
+                  _year,
+                  (v) => setState(() => _year = v),
                 ),
                 const SizedBox(height: 16),
                 _picker(

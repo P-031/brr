@@ -181,6 +181,87 @@ class ParcelLocalStore {
     } catch (_) {}
   }
 
+  // ---- list แปลงหน้ากิจกรรม (เพจแรกตัวกรองว่าง — SWR เช่นกัน) ----
+
+  static const _plotsListCacheName = 'plots_list.json';
+
+  Future<File> _plotsListFile() async => File(
+    '${(await getApplicationDocumentsDirectory()).path}/${_k(_plotsListCacheName)}',
+  );
+
+  /// body ดิบของเพจแรก /plots ล่าสุด — null ถ้าไม่เคยโหลด
+  Future<String?> readPlotsListCache() async {
+    try {
+      final f = await _plotsListFile();
+      if (!await f.exists()) return null;
+      return await f.readAsString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> writePlotsListCache(String body) async {
+    try {
+      final f = await _plotsListFile();
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(body, flush: true);
+      await tmp.rename(f.path);
+    } catch (_) {}
+  }
+
+  // ---- detail ต่อแปลง (SWR — เสิร์ฟของเก่าทันทีแล้ว fetch ทับ) ----
+
+  /// ไฟล์เดียวเก็บ {plotId: {at, data}} — เขียนทุกครั้งที่
+  /// /plots/:id สำเร็จ; prune เก็บเฉพาะล่าสุด [_plotDetailMax] แปลง
+  static const _plotDetailCacheName = 'plot_details.json';
+  static const _plotDetailMax = 200;
+
+  Future<File> _plotDetailFile() async => File(
+    '${(await getApplicationDocumentsDirectory()).path}/${_k(_plotDetailCacheName)}',
+  );
+
+  Future<Map<String, dynamic>> _readPlotDetailMap() async {
+    try {
+      final f = await _plotDetailFile();
+      if (!await f.exists()) return {};
+      final d = jsonDecode(await f.readAsString());
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// detail ที่ cache ไว้ของแปลง — null ถ้าไม่เคยเปิด/อ่านไม่ได้
+  Future<Map<String, dynamic>?> readPlotDetail(String id) async {
+    final e = (await _readPlotDetailMap())[id];
+    if (e is! Map) return null;
+    final data = e['data'];
+    return data is Map ? Map<String, dynamic>.from(data) : null;
+  }
+
+  Future<void> writePlotDetail(String id, Map<String, dynamic> data) =>
+      _serialized(() async {
+        final map = await _readPlotDetailMap();
+        map[id] = {'at': DateTime.now().millisecondsSinceEpoch, 'data': data};
+        if (map.length > _plotDetailMax) {
+          final keys = map.keys.toList()
+            ..sort(
+              (a, b) => ((map[a]?['at'] as num?) ?? 0).compareTo(
+                (map[b]?['at'] as num?) ?? 0,
+              ),
+            );
+          for (final k in keys.take(map.length - _plotDetailMax)) {
+            map.remove(k);
+          }
+        }
+        try {
+          final f = await _plotDetailFile();
+          final tmp = File('${f.path}.tmp');
+          await tmp.writeAsString(jsonEncode(map), flush: true);
+          await tmp.rename(f.path);
+        } catch (_) {}
+      });
+
   // ---- รูปถ่าย — image_picker คืนไฟล์ใน temp cache ที่ระบบล้าง ----
   // ได้ทุกเมื่อ; draft/activity เก็บแค่ path เลยต้องย้ายมา documents
 
@@ -282,6 +363,50 @@ class ParcelLocalStore {
     }
     return out;
   }
+
+  // ---- ประวัติค้นหาแปลงบนแผนที่ ----
+
+  static const _searchHistoryKey = 'search_history';
+  static const _searchHistoryMax = 8;
+
+  /// คำค้นล่าสุดก่อน — prefs เสีย/ไม่เคยมี = list ว่าง (ไม่ throw)
+  Future<List<String>> loadSearchHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_k(_searchHistoryKey));
+    if (raw == null) return [];
+    try {
+      final d = jsonDecode(raw);
+      if (d is! List) return [];
+      return [
+        for (final s in d)
+          if (s is String) s,
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// บันทึกคำค้น — คำเดิมขึ้นหัว list, cap [_searchHistoryMax];
+  /// ผ่าน write queue เดียวกับอย่างอื่นกัน race ตอนบันทึกซ้อน
+  Future<void> pushSearchHistory(String q) => _serialized(() async {
+    final t = q.trim();
+    if (t.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final items = await loadSearchHistory()
+      ..remove(t)
+      ..insert(0, t);
+    if (items.length > _searchHistoryMax) {
+      items.length = _searchHistoryMax;
+    }
+    await prefs.setString(_k(_searchHistoryKey), jsonEncode(items));
+  });
+
+  Future<void> removeSearchHistory(String q) => _serialized(() async {
+    final prefs = await SharedPreferences.getInstance();
+    final items = await loadSearchHistory()
+      ..remove(q);
+    await prefs.setString(_k(_searchHistoryKey), jsonEncode(items));
+  });
 
   // ---- ร่างแปลง ----
 

@@ -54,6 +54,8 @@ class _ParcelConfirmViewState extends State<ParcelConfirmView> {
     FormOptions? opts;
     PlotDetail? detail;
     try {
+      // productionYears จาก options → /plots/years → generate
+      // fallback อยู่ใน VM เลยเลือกได้เสมอแม้ออฟไลน์
       years = await widget.vm.loadYears();
     } catch (_) {}
     try {

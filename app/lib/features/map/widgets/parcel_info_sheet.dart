@@ -24,7 +24,6 @@ import 'package:brr/features/map/widgets/plot_project_sheet.dart';
 import 'package:brr/features/map/widgets/risk_point_sheet.dart';
 part 'parcel_info_sections.dart';
 
-
 /// Sheet ข้อมูลแปลง (ตาม ref แอปจริง) — header เลขแปลง + ตารางข้อมูล
 /// + เมนูทางลัด + กิจกรรม — ปุ่มทุกตัวยังเป็น stub (_todo) รอนิยาม
 /// หน้าที่ทีหลัง
@@ -97,7 +96,6 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
   /// จำนวนกิจกรรมใหม่ที่ยังไม่ได้เปิดดู — badge แดงบนปุ่ม
   late Future<int> _unseen = widget.vm.unseenActivityCount();
 
-
   /// meta/farmer ล่าสุดที่ build เตรียมไว้ — ปุ่มเมนูอ่านตอนกด
   ParcelMeta _meta = const ParcelMeta();
   FarmerInfo? _farmer;
@@ -141,12 +139,6 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
   }
 
   static String _fmtDate(DateTime d) => formatThaiDate(d);
-
-
-
-
-
-
 
   /// ปุ่มเมนูทั้งหมดต่อหน้าจริงแล้ว — `_todo` เป็น fallback
   /// เผื่อเพิ่ม label ใน _menus แล้วลืม map ที่นี่
@@ -204,11 +196,7 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
           // (รองรับอนาคตที่ backend จะมีฟิลด์พวกนี้ครบ)
           final rows = <(String, String?, bool)>[
             ('ชื่อแปลง', landNo, false),
-            (
-              'ปีการผลิต',
-              meta.productionYear ?? p.productionYear,
-              false,
-            ),
+            ('ปีการผลิต', meta.productionYear ?? p.productionYear, false),
             ('ประเภทอ้อย', meta.caneType, false),
             ('รหัสชาวไร่', farmerCode, true),
             ('ชื่อ(ชาวไร่)', farmerName, false),
@@ -316,6 +304,42 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                           color: AppColors.green,
                         ),
                       ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                // พิกัดกลางแปลง + ปุ่มก็อป — เอาไปวางใน Maps/Line ได้
+                Row(
+                  children: [
+                    Text(
+                      'พิกัด : ${p.center.latitude.toStringAsFixed(5)}, '
+                      '${p.center.longitude.toStringAsFixed(5)}',
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        color: Colors.black54,
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'คัดลอกพิกัดแปลง',
+                      onPressed: () {
+                        final c = p.center;
+                        Clipboard.setData(
+                          ClipboardData(
+                            text:
+                                '${c.latitude.toStringAsFixed(6)},'
+                                '${c.longitude.toStringAsFixed(6)}',
+                          ),
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('คัดลอกพิกัดแล้ว')),
+                        );
+                      },
+                      icon: const Icon(
+                        Iconsax.copy,
+                        size: 18,
+                        color: AppColors.green,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -672,13 +696,4 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
       ),
     );
   }
-
-
-
-
-
-
-
-
-
 }

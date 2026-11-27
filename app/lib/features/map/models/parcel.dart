@@ -173,6 +173,26 @@ class Parcel {
     }
     return w <= east && e >= west && s <= north && n >= south;
   }
+
+  /// จุดอยู่ใน polygon ไหม — ray casting มาตรฐาน; ใช้ค้นหาแปลง
+  /// จากพิกัดที่พิมพ์/วางในช่องค้นหา
+  bool containsPoint(LatLng p) {
+    if (points.length < 3) return false;
+    var inside = false;
+    var j = points.length - 1;
+    for (var i = 0; i < points.length; j = i++) {
+      final a = points[i], b = points[j];
+      if ((a.latitude > p.latitude) != (b.latitude > p.latitude) &&
+          p.longitude <
+              (b.longitude - a.longitude) *
+                      (p.latitude - a.latitude) /
+                      (b.latitude - a.latitude) +
+                  a.longitude) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
 }
 
 /// A farmer account an officer can pick as the plot owner —
@@ -204,6 +224,7 @@ class FormOptions {
   const FormOptions({
     this.zones = const [],
     this.provinces = const [],
+    this.productionYears = const [],
     this.locations = const {},
     this.projects = const [],
     this.caneGroups = const [],
@@ -255,6 +276,7 @@ class FormOptions {
     return FormOptions(
       zones: names('zones'),
       provinces: names('provinces'),
+      productionYears: names('productionYears'),
       locations: _parseLocations(j['locations']),
       projects: names('projects'),
       caneGroups: names('caneGroups'),
@@ -358,6 +380,7 @@ class FormOptions {
 
   final List<String> zones;
   final List<String> provinces;
+  final List<String> productionYears;
   final Map<String, Map<String, Map<String, List<String>>>> locations;
   final List<String> projects;
   final List<String> caneGroups;

@@ -1,6 +1,7 @@
 import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
 
 import 'package:brr/core/utils/thai_date.dart';
@@ -216,6 +217,14 @@ class ParcelDetailView extends StatelessWidget {
                     _row('อำเภอ', meta.district),
                     _row('ตำบล', meta.subdistrict),
                     _row('หมู่บ้าน', meta.village),
+                    _row(
+                      'พิกัด',
+                      '${p.center.latitude.toStringAsFixed(5)}, '
+                          '${p.center.longitude.toStringAsFixed(5)}',
+                      copyText:
+                          '${p.center.latitude.toStringAsFixed(6)},'
+                          '${p.center.longitude.toStringAsFixed(6)}',
+                    ),
                   ],
                 ),
                 _Section(
@@ -421,6 +430,7 @@ class ParcelDetailView extends StatelessWidget {
     String? value, {
     bool blue = false,
     Color? color,
+    String? copyText,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -448,6 +458,21 @@ class ParcelDetailView extends StatelessWidget {
               ),
             ),
           ),
+          if (copyText != null)
+            Builder(
+              builder: (ctx) => GestureDetector(
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: copyText));
+                  ScaffoldMessenger.of(
+                    ctx,
+                  ).showSnackBar(const SnackBar(content: Text('คัดลอกแล้ว')));
+                },
+                child: const Padding(
+                  padding: EdgeInsets.only(left: 6),
+                  child: Icon(Iconsax.copy, size: 18, color: AppColors.green),
+                ),
+              ),
+            ),
         ],
       ),
     );

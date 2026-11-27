@@ -302,6 +302,60 @@ class MapViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
+  /// ประวัติคำค้นล่าสุด (เก็บในเครื่อง) — โชว์ตอนช่องค้นหาว่าง
+  List<String> _searchHistory = const [];
+  List<String> get searchHistory => _searchHistory;
+
+  /// โหลดประวัติจากเครื่องครั้งแรก — เรียกตอนเปิดแผนที่
+  Future<void> loadSearchHistory() async {
+    _searchHistory = await _service.loadSearchHistory();
+  }
+
+  /// จำคำค้นที่ผู้ใช้ commit แล้ว (กดค้น/เลือก suggestion) —
+  /// fire-and-forget + อัปเดต list ใน VM ทันทีไม่ต้องรอ prefs
+  void recordSearch(String q) {
+    final t = q.trim();
+    if (t.isEmpty) return;
+    _searchHistory = [
+      t,
+      ..._searchHistory.where((x) => x != t),
+    ].take(8).toList();
+    unawaited(_service.pushSearchHistory(t));
+    _safeNotify();
+  }
+
+  /// ลบคำค้นเดียวจากประวัติ (ปุ่ม × ข้างรายการ)
+  void removeSearchHistoryItem(String q) {
+    _searchHistory = _searchHistory.where((x) => x != q).toList();
+    unawaited(_service.removeSearchHistory(q));
+    _safeNotify();
+  }
+
+  /// พิกัดจากช่องค้นหา — parse "lat,lng" / "lat lng" (ตัวเลข
+  /// 2 ค่า); null = ไม่ใช่พิกัด → ค้นหาข้อความตามปกติ
+  LatLng? get coordQuery => _parseCoord(_searchQuery);
+
+  static LatLng? _parseCoord(String q) {
+    final m = RegExp(
+      r'^\s*(-?\d{1,2}(?:\.\d+)?)[,\s]+(-?\d{1,3}(?:\.\d+)?)\s*$',
+    ).firstMatch(q);
+    if (m == null) return null;
+    final lat = double.tryParse(m.group(1)!);
+    final lng = double.tryParse(m.group(2)!);
+    if (lat == null || lng == null) return null;
+    if (lat.abs() > 90 || lng.abs() > 180) return null;
+    return LatLng(lat, lng);
+  }
+
+  /// แปลงที่ครอบจุดพิกัด — ใช้ตอนค้นหาด้วยพิกัด (ไม่นับ
+  /// draft ในเครื่อง — ขอบร่างยังไม่ใช่แปลงจริงบน server)
+  Parcel? parcelAt(LatLng point) {
+    for (final p in _parcels) {
+      if (!p.isDraft && p.containsPoint(point)) return p;
+    }
+    return null;
+  }
+
   /// dropdown แนะนำใต้ช่องค้นหา — แปลงที่ match 8 รายการแรก
   /// (ไม่รวม draft ในเครื่อง)
   List<Parcel> get searchSuggestions {

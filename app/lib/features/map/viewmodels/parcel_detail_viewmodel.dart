@@ -57,7 +57,28 @@ class ParcelDetailViewModel extends ChangeNotifier {
   /// (แปลง draft ไม่มีบน server → resolve null ทันที)
   Future<PlotDetail?> get detail => _detail ??= parcel.isDraft
       ? Future<PlotDetail?>.value(null)
-      : _service.fetchParcelDetail(parcel.id);
+      : _swrDetail();
+
+  /// stale-while-revalidate: ของเก่าในเครื่องขึ้นทันที (sheet ไม่มี
+  /// แถบ "กำลังโหลด" ค้าง) แล้ว fetch สดเบื้องหลัง — ได้ของใหม่แล้ว
+  /// เปลี่ยน _detail + notify ให้ FutureBuilder rebuild เอง
+  /// (เขียน disk cache อยู่ใน service ตอน fetch สำเร็จ)
+  Future<PlotDetail?> _swrDetail() {
+    final fresh = _service.fetchParcelDetail(parcel.id);
+    unawaited(
+      fresh
+          .then((d) {
+            if (d != null) {
+              _detail = Future<PlotDetail?>.value(d);
+              _safeNotify();
+            }
+          })
+          .catchError((_) {}),
+    );
+    return _service
+        .loadCachedPlotDetail(parcel.id)
+        .then((cached) => cached ?? fresh);
+  }
 
   /// ตัวเลือกฟอร์มจาก `GET /meta/options` — โหลดใหม่ทุกครั้งที่หน้า
   /// เปิด (cache ไว้ฝั่ง caller ตามความเหมาะสม)
@@ -101,11 +122,27 @@ class ParcelDetailViewModel extends ChangeNotifier {
   Future<ParcelConfirmRecord?> parcelConfirm() =>
       _service.parcelConfirmFor(parcel.id);
 
-  /// รายการปีการผลิตสำหรับ dropdown "ปีการผลิตเป้าหมาย" —
-  /// ใช้ `/plots/years` ชุดเดียวกับหน้าดาวน์โหลด
-  Future<List<String>> loadYears() async => [
-    for (final y in (await _service.fetchYearIndex()).years.keys) ?y,
-  ];
+  /// รายการปีการผลิตสำหรับ dropdown — `productionYears` ของ
+  /// options ก่อน (ตรงกับ assertSeason ของ backend) → ไม่มี
+  /// ค่อย fallback `/plots/years` (ปีของแปลงที่มี) → ว่างหมด
+  /// generate จาก พ.ศ. ปัจจุบันให้เลือกต่อได้
+  Future<List<String>> loadYears() async {
+    try {
+      final years = (await _service.fetchOptions()).productionYears;
+      if (years.isNotEmpty) return years;
+    } catch (_) {}
+    try {
+      final fromPlots = [
+        for (final y in (await _service.fetchYearIndex()).years.keys) ?y,
+      ];
+      if (fromPlots.isNotEmpty) return fromPlots;
+    } catch (_) {}
+    final by = DateTime.now().year + 543;
+    return [
+      for (var y = by - 1; y <= by + 2; y++)
+        '$y/${((y + 1) % 100).toString().padLeft(2, '0')}',
+    ];
+  }
 
   Future<void> saveParcelConfirm({
     String? targetYear,
@@ -308,10 +345,18 @@ class ParcelDetailViewModel extends ChangeNotifier {
     required String kind,
     String? value,
     Map<String, String?>? fields,
-  }) => _service.submitPlotRequest(
-    parcel.id,
-    kind: kind,
-    value: value,
-    fields: fields,
-  );
+  }) async {
+    try {
+      return await _service.submitPlotRequest(
+        parcel.id,
+        kind: kind,
+        value: value,
+        fields: fields,
+      );
+    } on PendingEditQueued {
+      // ออฟไลน์ — เข้าคิวส่งอัตโนมัติเมื่อเน็ตกลับ แสดงเป็นสถานะ
+      // ให้ dialog อ่านเข้าใจง่ายแทนที่จะเป็น error
+      return 'รอส่งเมื่อออนไลน์';
+    }
+  }
 }

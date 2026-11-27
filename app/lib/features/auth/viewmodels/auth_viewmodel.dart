@@ -235,6 +235,9 @@ class AuthViewModel extends ChangeNotifier {
       await _remember(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
+      // prewarm options ลงแคชเครื่อง — picker ในฟอร์มทั้งหมด
+      // มีตัวเลือกพร้อมแม้ลงพื้นที่แล้วเน็ตหลุด
+      unawaited(ParcelService(api).fetchOptions());
     } on AuthException catch (e) {
       _status = AuthStatus.unauthenticated;
       _error = e.message;
@@ -267,6 +270,7 @@ class AuthViewModel extends ChangeNotifier {
       await _remember(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
+      unawaited(ParcelService(api).fetchOptions());
     } on AuthException {
       savedAccounts.removeWhere((a) => a.username == account.username);
       _store.saveAccounts(savedAccounts);
@@ -324,6 +328,7 @@ class AuthViewModel extends ChangeNotifier {
       final svc = ParcelService(api);
       unawaited(svc.flushPendingEdits());
       unawaited(svc.flushQueuedActivities());
+      unawaited(svc.fetchOptions());
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
     }
@@ -361,6 +366,7 @@ class AuthViewModel extends ChangeNotifier {
       final svc = ParcelService(api);
       unawaited(svc.flushPendingEdits());
       unawaited(svc.flushQueuedActivities());
+      unawaited(svc.fetchOptions());
       // badge กระดิ่ง — รีเฟรชจำนวนยังไม่อ่านทุกครั้งที่ session
       // สด (login/resume/เน็ตกลับ) ไม่ต้องรอเปิดหน้าแจ้งเตือน
       unawaited(NotificationsViewModel.refreshBadge(api));

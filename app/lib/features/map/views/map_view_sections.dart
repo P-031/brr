@@ -247,76 +247,197 @@ extension _MapViewSections on _MapBodyState {
           // โชว์ ~5 แถวพอดีจอ ที่เหลือเลื่อนดูใน list
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 305),
-            child: ListView.separated(
-              padding: EdgeInsets.zero,
-              shrinkWrap: true,
-              itemCount: vm.searchSuggestions.length,
-              separatorBuilder: (_, _) =>
-                  const Divider(height: 1, color: Colors.black12),
-              itemBuilder: (context, i) => InkWell(
-                onTap: () {
-                  // เลือกแล้วใส่ชื่อแปลงลงช่องค้นหา
-                  // (กรอง polygon เหลือแปลงนี้) +
-                  // ปิดคีย์บอร์ด → dropdown ซ่อน +
-                  // zoom ไปแปลงที่เลือก
-                  final p = vm.searchSuggestions[i];
-                  _searchCtrl.text = p.name;
-                  _searchCtrl.selection = TextSelection.collapsed(
-                    offset: p.name.length,
-                  );
-                  vm.setSearchQuery(p.name);
-                  FocusScope.of(context).unfocus();
-                  _fitPoints(vm, p.points);
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  child: Row(
+            // ช่องค้นหาว่าง = ประวัติค้นล่าสุด; มีคำค้น = พิกัด
+            // tile (ถ้า parse ได้) + แปลงที่ match
+            child: vm.searchQuery.isEmpty
+                ? _searchHistoryList(vm)
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
-                        Iconsax.location,
-                        size: 20,
-                        color: AppColors.green,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              vm.searchSuggestions[i].name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
+                      // พิมพ์เป็นพิกัด lat,lng — tile พิเศษบนสุดบินไป
+                      // จุดนั้น (+ เด้งแปลงที่ครอบจุด ถ้ามี)
+                      if (vm.coordQuery != null) _coordSuggestion(vm),
+                      Flexible(
+                        child: ListView.separated(
+                          padding: EdgeInsets.zero,
+                          shrinkWrap: true,
+                          itemCount: vm.searchSuggestions.length,
+                          separatorBuilder: (_, _) =>
+                              const Divider(height: 1, color: Colors.black12),
+                          itemBuilder: (context, i) => InkWell(
+                            onTap: () {
+                              // เลือกแล้วใส่ชื่อแปลงลงช่องค้นหา
+                              // (กรอง polygon เหลือแปลงนี้) +
+                              // ปิดคีย์บอร์ด → dropdown ซ่อน +
+                              // zoom ไปแปลงที่เลือก
+                              final p = vm.searchSuggestions[i];
+                              _searchCtrl.text = p.name;
+                              _searchCtrl.selection = TextSelection.collapsed(
+                                offset: p.name.length,
+                              );
+                              vm.setSearchQuery(p.name);
+                              vm.recordSearch(p.name);
+                              FocusScope.of(context).unfocus();
+                              _fitPoints(vm, p.points);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Iconsax.location,
+                                    size: 20,
+                                    color: AppColors.green,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          vm.searchSuggestions[i].name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          _suggestionSub(
+                                            vm.searchSuggestions[i],
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            color: Colors.black54,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              _suggestionSub(vm.searchSuggestions[i]),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                color: Colors.black54,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     ],
                   ),
-                ),
-              ),
-            ),
           ),
         ),
       ),
     ),
   );
+
+  /// ประวัติค้นหาล่าสุด — โชว์แทน suggestion ตอนช่องค้นหาว่าง;
+  /// แตะ = ใส่คำลงช่องให้กรองต่อ, × ขวาสุด = ลบออกจากประวัติ
+  Widget _searchHistoryList(MapViewModel vm) => ListView.separated(
+    padding: EdgeInsets.zero,
+    shrinkWrap: true,
+    itemCount: vm.searchHistory.length,
+    separatorBuilder: (_, _) => const Divider(height: 1, color: Colors.black12),
+    itemBuilder: (context, i) {
+      final q = vm.searchHistory[i];
+      return InkWell(
+        onTap: () {
+          _searchCtrl.text = q;
+          _searchCtrl.selection = TextSelection.collapsed(offset: q.length);
+          vm.setSearchQuery(q);
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              const Icon(Iconsax.clock, size: 20, color: Colors.black38),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  q,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 16),
+                ),
+              ),
+              GestureDetector(
+                onTap: () => vm.removeSearchHistoryItem(q),
+                behavior: HitTestBehavior.opaque,
+                child: const Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Icon(
+                    Iconsax.close_circle,
+                    size: 20,
+                    color: Colors.black38,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+
+  /// tile "ไปยังพิกัด …" บนสุดของ dropdown เมื่อพิมพ์เป็นพิกัด —
+  /// แตะ = บินไปจุดนั้น (แปลงที่ครอบจุดเด้ง info ใน _goToCoord)
+  Widget _coordSuggestion(MapViewModel vm) {
+    final pt = vm.coordQuery!;
+    final hit = vm.parcelAt(pt);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          onTap: () => _goToCoord(vm),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                const Icon(Iconsax.gps, size: 20, color: AppColors.gold),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'ไปยังพิกัด ${pt.latitude.toStringAsFixed(5)}, '
+                        '${pt.longitude.toStringAsFixed(5)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        hit != null
+                            ? 'อยู่ในแปลง ${hit.name}'
+                            : 'ไม่อยู่ในแปลงใด',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Colors.black54,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (vm.searchSuggestions.isNotEmpty)
+          const Divider(height: 1, color: Colors.black12),
+      ],
+    );
+  }
 
   Widget _savingOverlay() => Positioned.fill(
     // กัน tap ทะลุถึงแผนที่ด้วย — overlay นี้มีหน้าที่บล็อก input

@@ -389,10 +389,32 @@ extension _MapInteractions on _MapBodyState {
     unawaited(vm.loadViewport(cx - pad, cy - pad, cx + pad, cy + pad));
   }
 
-  /// กดค้นบนช่องค้นหา — zoom ไปครอบผลลัพธ์ที่กรองอยู่
-  /// (เช่นเจอแปลงเดียว = ซูมไปแปลงนั้นเลย)
-  void _fitRenderable(MapViewModel vm) =>
-      _fitPoints(vm, [for (final p in vm.renderableParcels) ...p.points]);
+  /// กดค้นบนช่องค้นหา — เป็นพิกัด → บินไปจุดนั้น; ไม่ใช่ → zoom
+  /// ไปครอบผลลัพธ์ที่กรองอยู่ (เช่นเจอแปลงเดียว = ซูมไปแปลงนั้นเลย)
+  void _fitRenderable(MapViewModel vm) {
+    vm.recordSearch(vm.searchQuery);
+    if (vm.coordQuery != null) {
+      _goToCoord(vm);
+      return;
+    }
+    _fitPoints(vm, [for (final p in vm.renderableParcels) ...p.points]);
+  }
+
+  /// ค้นหาด้วยพิกัด — บินไปจุดที่พิมพ์; จุดตกในแปลงไหนเด้ง info
+  /// sheet แปลงนั้นด้วย (โหมดแผนที่แปลงเท่านั้น) — delay ให้พ้น
+  /// หน้าต่าง _uiTapRecent ที่กัน map-tap ทะลุจากปุ่มลอย
+  void _goToCoord(MapViewModel vm) {
+    final pt = vm.coordQuery;
+    if (pt == null) return;
+    FocusScope.of(context).unfocus();
+    _animate(CameraUpdate.newLatLngZoom(LatLng(pt.latitude, pt.longitude), 17));
+    final hit = vm.parcelAt(pt);
+    if (hit != null && widget.parcelBrowser) {
+      Future.delayed(const Duration(milliseconds: 450), () {
+        if (mounted) _showParcelInfo(hit, vm);
+      });
+    }
+  }
 
   /// บรรทัดรองใน dropdown แนะนำ — ชาวไร่ • พื้นที่ (ไร่-งาน-วา)
   String _suggestionSub(Parcel p) {

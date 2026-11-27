@@ -139,6 +139,16 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
+  /// ตัวกรอง/ค้นหาว่างหมด — cache list เก็บแค่ state นี้
+  /// (filter อื่นคีย์เยอะไม่คุ้มเก็บ)
+  bool get _filtersEmpty =>
+      _years.isEmpty &&
+      _zones.isEmpty &&
+      _caneTypes.isEmpty &&
+      _planted.isEmpty &&
+      _groupKinds.isEmpty &&
+      _search.isEmpty;
+
   Future<void> refresh() async {
     final epoch = ++_fetchEpoch;
     _loading = true;
@@ -146,6 +156,19 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     _items = const [];
     _nextCursor = null;
     _safeNotify();
+    // SWR — ตัวกรองว่าง: เสิร์ฟเพจเก่าจากเครื่องทันที (เปิดหน้า
+    // เห็น list เลย ไม่มี skeleton ค้าง/ออฟไลน์ก็มีของโชว์)
+    // แล้ว fetch สดมาทับต่อ
+    if (_filtersEmpty) {
+      final cached = await _service.loadCachedPlotsList();
+      if (epoch != _fetchEpoch) return;
+      if (cached != null) {
+        _items = cached.items;
+        _nextCursor = cached.nextCursor;
+        _total = cached.total;
+        _safeNotify();
+      }
+    }
     try {
       final page = await _fetch(cursor: null);
       if (epoch != _fetchEpoch) return;
