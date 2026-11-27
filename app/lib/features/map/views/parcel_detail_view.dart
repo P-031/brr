@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
@@ -6,10 +6,14 @@ import 'package:iconsax/iconsax.dart';
 import 'package:brr/core/utils/thai_date.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/core/widgets/skeleton.dart';
+import 'package:brr/features/map/models/activity_draft.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
+import 'package:brr/features/map/models/plot_detail.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 import 'package:brr/features/map/views/parcel_edit_views.dart';
-import 'package:brr/core/utils/json_safe.dart';
+import 'package:brr/features/map/widgets/satellite_thumb.dart';
 
 /// หน้ารายละเอียดแปลงเต็มจอ (ตาม ref แอปจริง) — เปิดจากปุ่ม "เพิ่มเติม"
 /// ใน info sheet — section cards: ข้อมูลแปลง / การปลูก / ชาวไร่ /
@@ -34,12 +38,12 @@ class ParcelDetailView extends StatelessWidget {
 
   /// เหมือนใน sheet — meta.plantedAt ยังไม่มีใน schema ตอนนี้
   /// fallback createdAt ของ record ไปก่อน
-  static DateTime? _plantedDate(Map meta, Map<String, dynamic>? detail) {
+  static DateTime? _plantedDate(ParcelMeta meta, PlotDetail? detail) {
     for (final k in ['plantedAt', 'plantDate', 'plantedDate']) {
       final d = DateTime.tryParse('${meta[k]}');
       if (d != null) return d;
     }
-    return DateTime.tryParse('${detail?['createdAt']}');
+    return detail?.createdAt;
   }
 
   static String _fmtDate(DateTime d) => formatThaiDate(d);
@@ -60,7 +64,7 @@ class ParcelDetailView extends StatelessWidget {
       ),
       body: ListenableBuilder(
         listenable: vm,
-        builder: (context, _) => FutureBuilder<Map<String, dynamic>?>(
+        builder: (context, _) => FutureBuilder<PlotDetail?>(
           future: vm.detail,
           builder: (context, snap) {
             if (snap.connectionState != ConnectionState.done && !p.isDraft) {
@@ -69,53 +73,43 @@ class ParcelDetailView extends StatelessWidget {
               return const _DetailSkeleton();
             }
             final detail = snap.data;
-            final meta = asStringMap(detail?['meta']) ?? p.meta ?? const {};
-            final farmer = asStringMap(detail?['farmer']);
+            final meta = detail?.meta ?? p.meta ?? const ParcelMeta();
+            final farmer = detail?.farmer;
             final landNo = p.landNo;
             final plotCode = p.plotCode;
-            final variety =
-                _str(detail?['variety']) ??
-                _str(meta['caneVariety']) ??
-                p.variety;
+            final variety = detail?.variety ?? meta.caneVariety ?? p.variety;
             final planted = _plantedDate(meta, detail);
             final ageDays = planted == null
                 ? null
                 : DateTime.now().difference(planted).inDays;
-            final areaMap = asStringMap(detail?['area']);
-            final areaText = areaMap == null
-                ? p.areaThai
-                : '${areaMap['rai'] ?? 0} ไร่ ${areaMap['ngan'] ?? 0} งาน '
-                      '${(toDoubleOrNull(areaMap['wa']) ?? 0).toStringAsFixed(0)} ตร.วา';
-            final grade = _str(meta['grade']) ?? _str(meta['plotGrade']);
+            final areaText = detail?.area?.label ?? p.areaThai;
+            final grade = meta.grade;
             final status = p.isDraft
                 ? 'แปลงร่าง (ยังไม่บันทึก)'
-                : _str(p.status) ?? _str(detail?['status']);
-            final caneGroup = _str(meta['caneGroup']);
+                : _str(p.status) ?? detail?.status;
+            final caneGroup = meta.caneGroup;
             // รูปถ่ายแปลงจาก backend — schema ยังไม่มี ลองหลาย key
             // เผื่ออนาคต; ไม่มี → placeholder กล้อง
-            final photoUrl =
-                _str(detail?['photoUrl']) ??
-                _str(detail?['imageUrl']) ??
-                _str(meta['photoUrl']) ??
-                _str(meta['imageUrl']);
+            final photoUrl = detail?.photoUrl ?? meta.photoUrl;
 
             // meta ที่ยังไม่ได้โชว์ใน section ไหน — รวมไว้ท้ายหน้า
             final misc = <(String, String?)>[
-              ('โครงการ', _str(meta['project'])),
-              ('แปลงก่อนหน้า', _str(meta['prevPlotNo'])),
-              ('กรรมสิทธิ์', _str(meta['ownership'])),
-              ('ภูมิประเทศ', _str(meta['terrain'])),
-              ('พื้นที่สูญเสีย', _str(meta['hasLoss'])),
-              ('สูญเสีย', _withUnit(meta['lossRai'], 'ไร่')),
-              ('ผลผลิตเป้าหมาย', _withUnit(meta['targetYield'], 'ตัน')),
-              ('หมายเหตุ', _str(meta['note'])),
+              ('โครงการ', meta.project),
+              ('แปลงก่อนหน้า', meta.prevPlotNo),
+              ('กรรมสิทธิ์', meta.ownership),
+              ('ภูมิประเทศ', meta.terrain),
+              ('พื้นที่สูญเสีย', meta.hasLoss),
+              ('สูญเสีย', _withUnit(meta.lossRai, 'ไร่')),
+              ('ผลผลิตเป้าหมาย', _withUnit(meta.targetYield, 'ตัน')),
+              ('หมายเหตุ', meta.note),
             ].where((r) => r.$2 != null).toList();
 
             return ListView(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
               children: [
                 // รูปถ่ายแปลง — backend ก่อน; ไม่มี → รูปล่าสุดจาก
-                // กิจกรรมที่บันทึกในเครื่อง; ไม่มีอีก → placeholder
+                // กิจกรรมที่บันทึกในเครื่อง; ไม่มีอีก → ภาพดาวเทียม
+                // ของแปลง (cache ลงเครื่องอยู่แล้ว) → placeholder
                 Container(
                   decoration: BoxDecoration(
                     color: Colors.white,
@@ -132,28 +126,35 @@ class ParcelDetailView extends StatelessWidget {
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => _photoPlaceholder(),
                           )
-                        : FutureBuilder<List<Map<String, dynamic>>>(
+                        : FutureBuilder<List<ActivityDraft>>(
                             future: vm.activityDrafts(),
                             builder: (context, s) {
                               String? local;
                               for (final a in s.data ?? const []) {
-                                final rawPs = a['photos'];
-                                final ps = rawPs is List ? rawPs : const [];
-                                if (ps.isNotEmpty) {
-                                  local = '${ps.first}';
+                                if (a.photos.isNotEmpty) {
+                                  local = a.photos.first;
                                   break;
                                 }
                               }
-                              return local != null
-                                  ? Image.file(
-                                      File(local),
-                                      height: 170,
-                                      width: double.infinity,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, _, _) =>
-                                          _photoPlaceholder(),
-                                    )
-                                  : _photoPlaceholder();
+                              if (local != null) {
+                                return appFileImage(
+                                  local,
+                                  height: 170,
+                                  width: double.infinity,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) =>
+                                      _photoPlaceholder(),
+                                );
+                              }
+                              return SatelliteThumb(
+                                points: p.points,
+                                cacheKey: p.id,
+                                loader: vm.satThumb,
+                                width: double.infinity,
+                                height: 170,
+                                radius: 10,
+                                fallback: _photoPlaceholder(),
+                              );
                             },
                           ),
                   ),
@@ -161,10 +162,10 @@ class ParcelDetailView extends StatelessWidget {
                 const SizedBox(height: 10),
                 _Section(
                   rows: [
-                    _row('ปีการผลิต', _str(meta['productionYear'])),
+                    _row('ปีการผลิต', meta.productionYear),
                     _row('ชื่อแปลง', landNo),
                     _row('รหัสแปลง', plotCode, blue: true),
-                    _row('ประเภทอ้อย', _str(meta['caneType'])),
+                    _row('ประเภทอ้อย', meta.caneType),
                     _row('พื้นที่(ไร่)', areaText, blue: true),
                     _row('พันธุ์อ้อย', variety),
                     _row('สถานะแปลง', status),
@@ -194,38 +195,34 @@ class ParcelDetailView extends StatelessWidget {
                 _Section(
                   title: 'ข้อมูลชาวไร่',
                   rows: [
-                    _row(
-                      'รหัส',
-                      _str(farmer?['username']) ?? _str(farmer?['id']),
-                      blue: true,
-                    ),
-                    _row('ชื่อ', _str(farmer?['displayName']) ?? p.owner),
-                    _row('อีเมล', _str(farmer?['email'])),
+                    _row('รหัส', farmer?.username ?? farmer?.id, blue: true),
+                    _row('ชื่อ', farmer?.displayName ?? p.owner),
+                    _row('อีเมล', farmer?.email),
                   ],
                 ),
                 _Section(
                   title: 'ข้อมูลนักส่งเสริม',
                   rows: [
-                    _row('รหัส', _str(meta['officerCode']), blue: true),
-                    _row('ชื่อ', _str(meta['officerName'])),
-                    _row('อีเมล', _str(meta['officerEmail'])),
+                    _row('รหัส', meta.officerCode, blue: true),
+                    _row('ชื่อ', meta.officerName),
+                    _row('อีเมล', meta.officerEmail),
                   ],
                 ),
                 _Section(
                   title: 'สถานที่',
                   rows: [
-                    _row('เขต', _str(meta['zone'])),
-                    _row('จังหวัด', _str(meta['province'])),
-                    _row('อำเภอ', _str(meta['district'])),
-                    _row('ตำบล', _str(meta['subdistrict'])),
-                    _row('หมู่บ้าน', _str(meta['village'])),
+                    _row('เขต', meta.zone),
+                    _row('จังหวัด', meta.province),
+                    _row('อำเภอ', meta.district),
+                    _row('ตำบล', meta.subdistrict),
+                    _row('หมู่บ้าน', meta.village),
                   ],
                 ),
                 _Section(
                   title: 'รูท & ลำดับ',
                   rows: [
-                    _row('รูท', _str(meta['rootNo'])),
-                    _row('ลำดับ', _str(meta['sequenceNo'])),
+                    _row('รูท', meta.rootNo),
+                    _row('ลำดับ', meta.sequenceNo),
                   ],
                 ),
                 _Section(
@@ -296,10 +293,13 @@ class ParcelDetailView extends StatelessWidget {
             final saved = await Navigator.of(context)
                 .push<Object>(MaterialPageRoute(builder: (_) => page));
             if (saved != null && context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(saved is String ? saved : 'บันทึกสำเร็จ'),
-                ),
+              final text = saved is String ? saved : 'บันทึกสำเร็จ';
+              final i = text.indexOf('\n');
+              showResultDialog(
+                context,
+                success: true,
+                title: i < 0 ? text : text.substring(0, i),
+                message: i < 0 ? null : text.substring(i + 1),
               );
             }
           },
@@ -382,7 +382,7 @@ class ParcelDetailView extends StatelessWidget {
     String keyPrefix,
     String? caneGroup,
     bool matches,
-    Map meta,
+    ParcelMeta meta,
   ) {
     final name = _str(meta[keyPrefix]) ?? (matches ? caneGroup : null);
     return Container(
@@ -403,14 +403,11 @@ class ParcelDetailView extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          _row(
-            'รหัสกลุ่ม',
-            _str(meta['${keyPrefix}Code']) ?? _str(meta['groupCode']),
-          ),
+          _row('รหัสกลุ่ม', _str(meta['${keyPrefix}Code']) ?? meta.groupCode),
           _row('ชื่อกลุ่ม', name),
           _row(
             'ชื่อ',
-            _str(meta['${keyPrefix}OwnerName']) ?? _str(meta['groupOwnerName']),
+            _str(meta['${keyPrefix}OwnerName']) ?? meta.str('groupOwnerName'),
           ),
         ],
       ),

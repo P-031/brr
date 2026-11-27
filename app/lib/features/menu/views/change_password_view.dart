@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/auth/viewmodels/auth_viewmodel.dart';
 
 /// เปลี่ยนรหัสผ่าน — old / new / confirm with per-field visibility
@@ -115,9 +116,13 @@ class _ChangePasswordState extends State<ChangePasswordView> {
     );
     if (!mounted) return;
     setState(() => _busy = false);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(err ?? 'เปลี่ยนรหัสผ่านแล้ว')));
-    if (err == null) Navigator.pop(context);
+    await showActionResult(
+      context,
+      err: err,
+      okMsg: 'เปลี่ยนรหัสผ่านแล้ว',
+      failTitle: 'เปลี่ยนรหัสผ่านไม่สำเร็จ',
+    );
+    if (err == null && mounted) Navigator.pop(context);
   }
 
   @override

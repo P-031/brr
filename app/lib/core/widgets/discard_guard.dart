@@ -17,13 +17,13 @@ Future<bool> confirmDiscardChanges(BuildContext context) async {
           const SizedBox(height: 14),
           const Text(
             'ออกโดยไม่บันทึก?',
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           const Text(
             'ข้อมูลที่กรอกไว้จะหายไป',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 16, color: Colors.black54),
+            style: TextStyle(fontSize: 19),
           ),
           const SizedBox(height: 18),
           Row(
@@ -31,7 +31,7 @@ Future<bool> confirmDiscardChanges(BuildContext context) async {
               Expanded(
                 child: OutlinedButton(
                   onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text('กรอกต่อ'),
+                  child: const Text('กรอกต่อ', style: TextStyle(fontSize: 18)),
                 ),
               ),
               const SizedBox(width: 12),
@@ -41,7 +41,7 @@ Future<bool> confirmDiscardChanges(BuildContext context) async {
                     backgroundColor: AppColors.green,
                   ),
                   onPressed: () => Navigator.of(ctx).pop(true),
-                  child: const Text('ออก'),
+                  child: const Text('ออก', style: TextStyle(fontSize: 18)),
                 ),
               ),
             ],

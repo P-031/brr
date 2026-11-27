@@ -6,7 +6,7 @@ part of 'activity_detail_view.dart';
 /// ได้เหมือนเดิมทุกอย่าง (part ไฟล์เดียวกัน library เดียวกัน)
 extension _ActivityDetailSections on _ActivityDetailViewState {
   /// การ์ดสรุปแปลง — ชุดเดียวกับหน้าถ่ายรูป
-  Widget _summaryCard(Map meta, double rai) {
+  Widget _summaryCard(ParcelMeta meta, double rai) {
     final p = widget.vm.parcel;
     return Container(
       width: double.infinity,
@@ -18,10 +18,7 @@ extension _ActivityDetailSections on _ActivityDetailViewState {
       ),
       child: Column(
         children: [
-          _line(
-            'ปีการผลิต',
-            '${meta['productionYear'] ?? p.productionYear ?? ''}',
-          ),
+          _line('ปีการผลิต', meta.productionYear ?? p.productionYear ?? ''),
           _line('หมายเลขแปลง', p.plotCode),
           _line('พื้นที่(ไร่)', rai.toStringAsFixed(2)),
         ],
@@ -1012,8 +1009,8 @@ extension _ActivityDetailSections on _ActivityDetailViewState {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: Image.file(
-                      File(_photos[i]),
+                    child: appFileImage(
+                      _photos[i],
                       width: 88,
                       height: 88,
                       cacheWidth: 176,

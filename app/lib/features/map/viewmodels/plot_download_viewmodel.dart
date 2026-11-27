@@ -69,13 +69,23 @@ class PlotDownloadViewModel extends ChangeNotifier {
     return merged;
   }
 
-  /// เรียงปีล่าสุดก่อน ปีว่างไว้ท้ายสุด.
+  /// เรียงปีล่าสุดก่อนเป็นค่าเริ่มต้น — ปุ่มบนแถบเครื่องมือสลับได้
+  bool _newestFirst = true;
+  bool get newestFirst => _newestFirst;
+  void toggleSort() {
+    _newestFirst = !_newestFirst;
+    _safeNotify();
+  }
+
+  /// เรียงตาม [newestFirst] ปีว่างไว้ท้ายสุดเสมอ.
   List<MapEntry<String?, int>> get sortedYears {
     final entries = displayYears.entries.toList()
       ..sort((a, b) {
         if (a.key == null) return 1;
         if (b.key == null) return -1;
-        return b.key!.compareTo(a.key!);
+        return _newestFirst
+            ? b.key!.compareTo(a.key!)
+            : a.key!.compareTo(b.key!);
       });
     return entries;
   }

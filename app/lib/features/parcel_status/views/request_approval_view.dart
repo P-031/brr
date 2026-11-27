@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:provider/provider.dart';
 
+import 'package:brr/app_di.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/parcel_status/models/plot_request.dart';
 import 'package:brr/features/parcel_status/viewmodels/parcel_status_viewmodel.dart';
@@ -19,7 +21,7 @@ class RequestApprovalView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (ctx) => ParcelStatusViewModel.forContext(ctx),
+      create: createParcelStatusViewModel,
       child: const _Body(),
     );
   }
@@ -55,28 +57,40 @@ class _BodyState extends State<_Body> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20),
         title: const Text(
           'ยืนยันการตัดสิน',
-          style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
         ),
-        content: Text(
-          '$status คำขอ "${r.kindLabel}" ของแปลง ${r.plotName}\n\n'
-          'ตัดสินแล้วเปลี่ยนไม่ได้',
-          style: const TextStyle(fontSize: 16),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              ' $status คำขอ "${r.kindLabel}" ของแปลง ${r.plotName}',
+              style: const TextStyle(fontSize: 19, height: 1.5),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              ' ตัดสินแล้วเปลี่ยนไม่ได้',
+              style: TextStyle(fontSize: 19, height: 1.5),
+            ),
+          ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('ยกเลิก', style: TextStyle(fontSize: 16)),
+            child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: status == 'อนุมัติ'
                   ? AppColors.green
                   : Colors.red.shade700,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(status, style: const TextStyle(fontSize: 16)),
+            child: Text(status, style: const TextStyle(fontSize: 18)),
           ),
         ],
       ),
@@ -86,14 +100,20 @@ class _BodyState extends State<_Body> {
     try {
       await vm.decideRequest(r.id, status);
       if (mounted) {
-        ScaffoldMessenger.of(
+        await showResultDialog(
           context,
-        ).showSnackBar(SnackBar(content: Text('$status แล้ว — ${r.plotName}')));
+          success: true,
+          title: '$status แล้ว',
+          message: r.plotName,
+        );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+        await showResultDialog(
+          context,
+          success: false,
+          title: 'ตัดสินไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
         );
       }
     } finally {
@@ -205,8 +225,8 @@ class _ApproveCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            RichText(
-              text: TextSpan(
+            Text.rich(
+              TextSpan(
                 text: _landNo,
                 style: const TextStyle(
                   fontSize: 20,
@@ -329,15 +349,12 @@ class _ApproveCard extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: 100,
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 18, color: Colors.black87),
-          ),
+        Text(
+          label,
+          softWrap: false,
+          style: const TextStyle(fontSize: 18, color: Colors.black87),
         ),
-        const Text(':', style: TextStyle(fontSize: 18)),
-        const SizedBox(width: 8),
+        const Text(' : ', style: TextStyle(fontSize: 18)),
         Expanded(
           child: Text(
             value,

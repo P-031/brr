@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -128,7 +129,8 @@ class SatelliteThumbService {
       maxLng = math.max(maxLng, p.longitude);
     }
     final cLat = (minLat + maxLat) / 2, cLng = (minLng + maxLng) / 2;
-    final dir = await getApplicationDocumentsDirectory();
+    // web ไม่มี documents dir — ใช้แค่ memory cache (disk cache ข้าม)
+    final dir = kIsWeb ? null : await getApplicationDocumentsDirectory();
 
     // --- Google Static Maps (ภาพดาวเทียม Google มีลายน้ำ) ---
     // size = css px ของ widget (clamp ≤640 ตาม limit API), scale=2
@@ -140,12 +142,12 @@ class SatelliteThumbService {
             satPy(minLat, gz) - satPy(maxLat, gz) > gh * 0.82)) {
       gz--;
     }
-    final gFile = File(
-      '${dir.path}/sat_thumbs/${cacheKey}_${gw}x${gh}_g$gz.png',
-    );
+    final gFile = dir == null
+        ? null
+        : File('${dir.path}/sat_thumbs/${cacheKey}_${gw}x${gh}_g$gz.png');
     final gOriginX = satPx(cLng, gz) - gw / 2;
     final gOriginY = satPy(cLat, gz) - gh / 2;
-    final gCached = await _readCached(gFile);
+    final gCached = gFile == null ? null : await _readCached(gFile);
     if (gCached != null) {
       return SatThumb(gCached, gOriginX, gOriginY, gz, 2);
     }
@@ -163,8 +165,8 @@ class SatelliteThumbService {
             .timeout(const Duration(seconds: 15));
         if (res.statusCode == 200) {
           final img = await _decode(res.bodyBytes);
-          await _cachePng(gFile, img);
-          unawaited(_capDiskCache(dir));
+          if (gFile != null) await _cachePng(gFile, img);
+          if (dir != null) unawaited(_capDiskCache(dir));
           return SatThumb(img, gOriginX, gOriginY, gz, 2);
         }
       } catch (_) {}
@@ -182,8 +184,10 @@ class SatelliteThumbService {
       if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 9 || z <= 8) break;
       z--;
     }
-    final file = File('${dir.path}/sat_thumbs/${cacheKey}_z$z.png');
-    final cached = await _readCached(file);
+    final file = dir == null
+        ? null
+        : File('${dir.path}/sat_thumbs/${cacheKey}_z$z.png');
+    final cached = file == null ? null : await _readCached(file);
     if (cached != null) {
       return SatThumb(cached, x0 * 256.0, y0 * 256.0, z, 1);
     }
@@ -232,8 +236,8 @@ class SatelliteThumbService {
     for (final t in tiles) {
       t.img.dispose();
     }
-    await _cachePng(file, img);
-    unawaited(_capDiskCache(dir));
+    if (file != null) await _cachePng(file, img);
+    if (dir != null) unawaited(_capDiskCache(dir));
     return SatThumb(img, x0 * 256.0, y0 * 256.0, z, 1);
   }
 }

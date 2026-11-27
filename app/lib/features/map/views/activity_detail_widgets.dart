@@ -262,13 +262,13 @@ extension _ActivityDetailWidgets on _ActivityDetailViewState {
           const SizedBox(height: 14),
           const Text(
             'วันที่ไม่ถูกต้อง',
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           const Text(
             'กรุณากรอกเป็น วว/ดด/ปปปป (พ.ศ.)\nเช่น 15/06/2568 หรือเลือกจากปฏิทิน',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 16, color: Colors.black54),
+            style: TextStyle(fontSize: 19),
           ),
           const SizedBox(height: 18),
           SizedBox(
@@ -276,7 +276,7 @@ extension _ActivityDetailWidgets on _ActivityDetailViewState {
             child: FilledButton(
               style: FilledButton.styleFrom(backgroundColor: AppColors.green),
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('ตกลง', style: TextStyle(fontSize: 16)),
+              child: const Text('ตกลง', style: TextStyle(fontSize: 18)),
             ),
           ),
         ],
@@ -329,18 +329,9 @@ extension _ActivityDetailWidgets on _ActivityDetailViewState {
               '${d.month.toString().padLeft(2, '0')}-'
               '${d.day.toString().padLeft(2, '0')}';
 
-    // รอบใส่ปุ๋ย — เพิ่มผ่าน dialog แล้วเก็บเป็นค่า string/date
-    final rounds = [
-      for (final r in _rounds)
-        {
-          'date': ?iso(r.date),
-          'rate': ?r.rate,
-          'npk': ?r.npk,
-          'npkN': ?r.n,
-          'npkP': ?r.p,
-          'npkK': ?r.k,
-        },
-    ];
+    // รอบใส่ปุ๋ย — เพิ่มผ่าน dialog; serialize เป็นขั้นตอนของ
+    // service (view ส่ง FertRound ตรงๆ)
+    final rounds = _rounds.isEmpty ? null : _rounds;
 
     try {
       await widget.vm.saveActivityDraft(
@@ -353,7 +344,7 @@ extension _ActivityDetailWidgets on _ActivityDetailViewState {
         npkP: num(_pCtrl),
         npkK: num(_kCtrl),
         mpiApplied: _mpiApplied,
-        fertilizerRounds: rounds.isEmpty ? null : rounds,
+        fertilizerRounds: rounds,
         organicFertilizerType: _organicType,
         organicRate: num(_organicRateCtrl),
         organicDate: iso(_organicDate),
@@ -389,7 +380,9 @@ extension _ActivityDetailWidgets on _ActivityDetailViewState {
         seedCane: _seedCane,
         seedCaneNote: num(_seedNoteCtrl),
         suggestion: num(_suggestionCtrl),
-        activityId: widget.draft?['id']?.toString(),
+        // idOrNull — draft เสียไม่มี id ต้องได้ null (สร้าง
+        // record ใหม่) ไม่ใช่ string 'null' เดี๋ยวชน id เดียวกัน
+        activityId: widget.draft?.idOrNull,
         plantedAt: iso(planted),
       );
       if (mounted) {
@@ -398,8 +391,11 @@ extension _ActivityDetailWidgets on _ActivityDetailViewState {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+        await showResultDialog(
+          context,
+          success: false,
+          title: 'บันทึกไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
         );
       }
     } finally {

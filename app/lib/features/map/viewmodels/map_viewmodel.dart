@@ -1,11 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:provider/provider.dart';
 
+import 'package:brr/features/auth/models/user_profile.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
 import 'package:brr/core/services/api_client.dart';
 import 'package:brr/features/map/data/location_service.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
@@ -47,26 +48,6 @@ class MapViewModel extends ChangeNotifier {
       _loading = false;
     }
   }
-
-  /// สร้าง VM หยิบ ApiClient จาก Provider ที่ root — view ไม่ต้อง
-  /// ถือ type ของชั้น data (ApiClient) ส่งต่อเอง (MVVM)
-  factory MapViewModel.forContext(
-    BuildContext context, {
-    ParcelService? service,
-    LocationService? location,
-    bool canDrawManually = true,
-    List<Parcel>? initialParcels,
-    Set<String?>? yearAllowlist,
-    bool initialCoverageComplete = false,
-  }) => MapViewModel(
-    api: context.read<ApiClient>(),
-    service: service,
-    location: location,
-    canDrawManually: canDrawManually,
-    initialParcels: initialParcels,
-    yearAllowlist: yearAllowlist,
-    initialCoverageComplete: initialCoverageComplete,
-  );
 
   final ParcelService _service;
   final LocationService _location;
@@ -152,8 +133,8 @@ class MapViewModel extends ChangeNotifier {
     final q = _searchQuery.toLowerCase();
     final farmer = p.meta?['farmer'];
     final hay =
-        '${p.name} ${p.owner ?? ''} ${p.meta?['farmerName'] ?? ''} '
-        '${p.meta?['farmerId'] ?? ''} ${p.meta?['rootNo'] ?? ''} '
+        '${p.name} ${p.owner ?? ''} ${p.meta?.farmerName ?? ''} '
+        '${p.meta?.farmerId ?? ''} ${p.meta?.rootNo ?? ''} '
         '${farmer is Map ? '${farmer['username'] ?? ''} ${farmer['displayName'] ?? ''}' : ''}';
     return hay.toLowerCase().contains(q);
   }
@@ -188,15 +169,14 @@ class MapViewModel extends ChangeNotifier {
   /// fetchPlots ของ backend: ปลูกแล้ว = มี caneType,
   /// กลุ่มตัด/บำรุง = caneGroup มีคำ "ตัด"/"บำรุง"
   bool _matchesFilters(Parcel p) {
-    final meta = p.meta ?? const {};
+    final meta = p.meta ?? const ParcelMeta();
     if (_filterYears.isNotEmpty && !_filterYears.contains(p.productionYear)) {
       return false;
     }
-    if (_filterZones.isNotEmpty &&
-        !_filterZones.contains('${meta['zone'] ?? ''}')) {
+    if (_filterZones.isNotEmpty && !_filterZones.contains(meta.zone ?? '')) {
       return false;
     }
-    final caneType = '${meta['caneType'] ?? ''}';
+    final caneType = meta.caneType ?? '';
     if (_filterCaneTypes.isNotEmpty && !_filterCaneTypes.contains(caneType)) {
       return false;
     }
@@ -205,7 +185,7 @@ class MapViewModel extends ChangeNotifier {
       return false;
     }
     if (_filterCutGroups.isNotEmpty || _filterMaintainGroups.isNotEmpty) {
-      final group = '${meta['caneGroup'] ?? ''}';
+      final group = meta.caneGroup ?? '';
       if (!(_filterCutGroups.contains(group) ||
           _filterMaintainGroups.contains(group))) {
         return false;
@@ -227,7 +207,7 @@ class MapViewModel extends ChangeNotifier {
   List<String> _metaOptions(String key, {String? contains}) {
     final out = <String>{
       for (final p in _parcels)
-        if (!p.isDraft && '${p.meta?[key] ?? ''}'.isNotEmpty) '${p.meta![key]}',
+        if (!p.isDraft && p.meta?.str(key) != null) p.meta!.str(key)!,
     };
     final list = out.toList()..sort();
     return contains == null
@@ -388,6 +368,19 @@ class MapViewModel extends ChangeNotifier {
     double north, {
     bool force = false,
   }) async {
+    // getVisibleRegion บน web/ซูมออกไกลอาจคืน lng เกิน ±180 หรือ
+    // west > east (bounds ข้ามเส้น antimeridian) — backend ตอบ 400
+    // "กรอบแผนที่ไม่ถูกต้อง" เลย clamp ก่อน; wrap → เหมา longitude
+    // เต็มโลก (แปลงมีแค่ในไทยอยู่แล้ว ผลค้นหาไม่ต่าง)
+    west = west.clamp(-180.0, 180.0);
+    east = east.clamp(-180.0, 180.0);
+    south = south.clamp(-90.0, 90.0);
+    north = north.clamp(-90.0, 90.0);
+    if (west >= east) {
+      west = -180;
+      east = 180;
+    }
+    if (south >= north) return; // กรอบ degenerate — ไม่มีอะไรให้โหลด
     final b = (w: west, s: south, e: east, n: north);
     // อัพเดทกรอบมองเสมอ — renderableParcels คัด polygon ตามกรอบนี้
     final moved = _viewBox != b;
@@ -469,10 +462,10 @@ class MapViewModel extends ChangeNotifier {
   }
 
   /// VM ของ flow ข้อมูลแปลง (info sheet → รายละเอียด → เมนูแก้ไข) —
-  /// สร้างต่อแปลงที่แตะ แชร์ service/token เดียวกัน; รับ context
-  /// ให้ VM ปลายทางอ่าน session user เอง (เติม recordedBy ตอนบันทึก)
-  ParcelDetailViewModel detailVmFor(BuildContext context, Parcel p) =>
-      ParcelDetailViewModel.forContext(context, parcel: p, service: _service);
+  /// สร้างต่อแปลงที่แตะ แชร์ service/token เดียวกัน; รับ session
+  /// user จาก caller (เติม recordedBy ตอนบันทึก)
+  ParcelDetailViewModel detailVmFor(UserProfile? user, Parcel p) =>
+      ParcelDetailViewModel(parcel: p, service: _service, user: user);
 
   /// VM ของหน้าดาวน์โหลด — แชร์ service เดียวกัน ไม่สร้างใหม่
   PlotDownloadViewModel createDownloadVm() => PlotDownloadViewModel(_service);
@@ -584,7 +577,10 @@ class MapViewModel extends ChangeNotifier {
   /// One-shot locate — view animates the camera to the result.
   Future<LatLng?> locate() async {
     _userPos = await _location.currentPosition();
-    if (_userPos != null) _safeNotify();
+    if (_userPos != null) {
+      _gpsAccuracy = _location.lastAccuracy;
+      _safeNotify();
+    }
     return _userPos;
   }
 

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:brr/features/map/data/parcel_local_store.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
 
 Parcel draft(
   String id, {
@@ -20,7 +21,7 @@ Parcel draft(
   isDraft: true,
   status: status,
   savedAt: savedAt,
-  meta: meta,
+  meta: meta == null ? null : ParcelMeta(meta),
   points: const [
     LatLng(14.0, 100.0),
     LatLng(14.001, 100.0),

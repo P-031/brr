@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:provider/provider.dart';
 
+import 'package:brr/app_di.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/core/widgets/skeleton.dart';
+import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/models/sat_thumb.dart';
 import 'package:brr/features/map/widgets/parcel_outline.dart';
 import 'package:brr/features/map/widgets/satellite_thumb.dart';
@@ -21,8 +23,8 @@ class ParcelStatusView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      // VM หยิบ ApiClient จาก Provider root เอง (forContext)
-      create: (ctx) => ParcelStatusViewModel.forContext(ctx),
+      // DI ผ่าน app_di — VM ไม่เห็น BuildContext
+      create: createParcelStatusViewModel,
       child: const _Body(),
     );
   }
@@ -36,7 +38,10 @@ class _Body extends StatefulWidget {
 }
 
 class _BodyState extends State<_Body> {
-  int _tab = 0;
+  /// เลือกด้วยชื่อสถานะไม่ใช่ index — รีเฟรชแล้ว list เปลี่ยน
+  /// ลำดับ/จำนวนก็ยังอยู่ tab เดิม (ตกไป tab แรกเฉพาะตอน
+  /// สถานะที่เลือกหายไปจริงๆ)
+  String? _status;
   bool _newestFirst = true;
   List<GlobalKey> _keys = const [];
 
@@ -44,13 +49,15 @@ class _BodyState extends State<_Body> {
   Widget build(BuildContext context) {
     final vm = context.watch<ParcelStatusViewModel>();
     final tabs = vm.statuses;
-    if (_tab >= tabs.length) _tab = 0;
+    final sel = tabs.contains(_status)
+        ? _status!
+        : (tabs.isEmpty ? null : tabs.first);
     if (_keys.length != tabs.length) {
       _keys = List.generate(tabs.length, (_) => GlobalKey());
     }
-    final items = tabs.isEmpty
+    final items = sel == null
         ? const <PlotRequestEntry>[]
-        : (vm.requestsOf(tabs[_tab]).toList()..sort((a, b) {
+        : (vm.requestsOf(sel).toList()..sort((a, b) {
             // เรียงตามเวลาส่งคำขอ — ไม่มีเวลาถือว่าเก่าสุด
             final ta = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
             final tb = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -74,7 +81,7 @@ class _BodyState extends State<_Body> {
                   ),
                 ),
               ),
-              if (vm.loading)
+              if (vm.loading && tabs.isEmpty)
                 // skeleton แถว tab — เส้นข้อความเทาแนวนอน ตัวแรก
                 // มีเส้นใต้เหมือน tab ที่กำลังเลือก
                 const SkeletonPulse(
@@ -123,7 +130,7 @@ class _BodyState extends State<_Body> {
                       for (var i = 0; i < tabs.length; i++)
                         Padding(
                           padding: const EdgeInsets.only(right: 14),
-                          child: _chip(i, tabs[i]),
+                          child: _chip(i, tabs[i], tabs[i] == sel),
                         ),
                     ],
                   ),
@@ -185,7 +192,7 @@ class _BodyState extends State<_Body> {
                   itemCount: items.length,
                   itemBuilder: (context, i) => _RequestCard(
                     r: items[i],
-                    status: tabs[_tab],
+                    status: sel!,
                     loader: vm.satThumb,
                   ),
                 ),
@@ -194,8 +201,7 @@ class _BodyState extends State<_Body> {
     );
   }
 
-  Widget _inner(int i, String label) {
-    final selected = _tab == i;
+  Widget _inner(String label, bool selected) {
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: selected ? 16 : 12,
@@ -223,12 +229,11 @@ class _BodyState extends State<_Body> {
     );
   }
 
-  Widget _chip(int i, String label) {
-    final selected = _tab == i;
+  Widget _chip(int i, String label, bool selected) {
     return GestureDetector(
       key: _keys[i],
       onTap: () {
-        setState(() => _tab = i);
+        setState(() => _status = label);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           final ctx = _keys[i].currentContext;
           if (ctx != null) {
@@ -244,7 +249,7 @@ class _BodyState extends State<_Body> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         transform: Matrix4.translationValues(0, selected ? -8 : 0, 0),
-        child: _inner(i, label),
+        child: _inner(label, selected),
       ),
     );
   }
@@ -293,6 +298,10 @@ class _RequestCard extends StatelessWidget {
     final st = _statusStyle;
     return Card(
       clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Colors.grey.shade400, width: 1.5),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -376,6 +385,16 @@ class _RequestCard extends StatelessWidget {
                 if (r.productionYear != null)
                   Text(
                     'ปีการผลิต ${r.productionYear}',
+                    style: TextStyle(fontSize: 16, color: Colors.grey.shade700),
+                  ),
+                if (r.farmerName != null)
+                  Text(
+                    'ชาวไร่ ${r.farmerName}',
+                    style: TextStyle(fontSize: 16, color: Colors.grey.shade700),
+                  ),
+                if (r.areaSqm != null)
+                  Text(
+                    'พื้นที่ ${Parcel.formatThaiArea(r.areaSqm!)}',
                     style: TextStyle(fontSize: 16, color: Colors.grey.shade700),
                   ),
                 const SizedBox(height: 4),

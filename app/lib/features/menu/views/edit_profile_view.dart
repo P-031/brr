@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/core/widgets/image_source_sheet.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/auth/viewmodels/auth_viewmodel.dart';
 
 /// แก้ไขโปรไฟล์ — avatar, email, phone. Values are collected and
@@ -49,8 +50,11 @@ class _EditProfileViewState extends State<EditProfileView> {
       if (x != null && mounted) setState(() => _photo = x);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('เลือกรูปไม่สำเร็จ')));
+      await showResultDialog(
+        context,
+        success: false,
+        title: 'เลือกรูปไม่สำเร็จ',
+      );
     }
   }
 
@@ -61,10 +65,12 @@ class _EditProfileViewState extends State<EditProfileView> {
       photoPath: _photo?.path,
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(
+    await showResultDialog(
       context,
-    ).showSnackBar(const SnackBar(content: Text('บันทึกโปรไฟล์ในเครื่องแล้ว')));
-    Navigator.pop(context);
+      success: true,
+      title: 'บันทึกโปรไฟล์ในเครื่องแล้ว',
+    );
+    if (mounted) Navigator.pop(context);
   }
 
   /// ช่องกรอก — label แยกเหนือช่อง (pattern เดียวกับหน้า
@@ -142,9 +148,9 @@ class _EditProfileViewState extends State<EditProfileView> {
                       radius: 52,
                       backgroundColor: Colors.white,
                       backgroundImage: _photo != null
-                          ? FileImage(File(_photo!.path))
+                          ? appImageProvider(_photo!.path)
                           : (user?.photoPath != null
-                                ? FileImage(File(user!.photoPath!))
+                                ? appImageProvider(user!.photoPath!)
                                 : null),
                       onBackgroundImageError:
                           _photo != null || user?.photoPath != null

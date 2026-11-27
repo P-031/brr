@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:provider/provider.dart';
 
+import 'package:brr/app_di.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
@@ -17,7 +18,7 @@ class NotificationsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: NotificationsViewModel.forContext,
+      create: createNotificationsViewModel,
       child: const _Body(),
     );
   }
@@ -114,14 +115,10 @@ class _FailedEditsBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const FailedEditsView()),
-          ),
+          onTap: () => Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const FailedEditsView())),
           child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 14,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: Colors.orange.shade300, width: 1.5),
@@ -131,11 +128,7 @@ class _FailedEditsBanner extends StatelessWidget {
                 const CircleAvatar(
                   radius: 26,
                   backgroundColor: Colors.orange,
-                  child: Icon(
-                    Iconsax.warning_2,
-                    color: Colors.white,
-                    size: 28,
-                  ),
+                  child: Icon(Iconsax.warning_2, color: Colors.white, size: 28),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -215,26 +208,18 @@ class _NotificationTile extends StatelessWidget {
                   n.title,
                   style: TextStyle(
                     fontSize: 18,
-                    fontWeight: n.unread
-                        ? FontWeight.bold
-                        : FontWeight.normal,
+                    fontWeight: n.unread ? FontWeight.bold : FontWeight.normal,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   n.body,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    color: Colors.black87,
-                  ),
+                  style: const TextStyle(fontSize: 16, color: Colors.black87),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   n.time,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: Colors.black45,
-                  ),
+                  style: const TextStyle(fontSize: 14, color: Colors.black45),
                 ),
               ],
             ),

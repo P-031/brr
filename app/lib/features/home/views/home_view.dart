@@ -1,14 +1,13 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:provider/provider.dart';
 
+import 'package:brr/app_di.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/features/home/viewmodels/home_viewmodel.dart';
-import 'package:brr/features/map/viewmodels/drafts_viewmodel.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
-import 'package:brr/features/map/viewmodels/map_viewmodel.dart';
 import 'package:brr/features/map/views/drafts_view.dart';
 import 'package:brr/features/map/views/map_view.dart';
 import 'package:brr/features/notifications/viewmodels/notifications_viewmodel.dart';
@@ -22,7 +21,7 @@ class HomeView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: HomeViewModel.forContext,
+      create: createHomeViewModel,
       child: const _HomeBody(),
     );
   }
@@ -105,7 +104,7 @@ class _HomeBody extends StatelessWidget {
                     radius: 40,
                     backgroundColor: Colors.white,
                     backgroundImage: user?.photoPath != null
-                        ? FileImage(File(user!.photoPath!))
+                        ? appImageProvider(user!.photoPath!)
                         : null,
                     // ไฟล์รูปถูกลบภายนอก → provider throw; กัน error
                     // spam แล้ว fallback เป็นวงกลมว่างเหมือนเดิม
@@ -240,15 +239,13 @@ class _HomeBody extends StatelessWidget {
     onTap: () => Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => DraftsView(
-          vm: DraftsViewModel.forContext(context),
+          vm: createDraftsViewModel(context),
           isOfficer: vm.isOfficer,
           onStartMeasure: () => Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) => MapView(
-                createViewModel: () => MapViewModel.forContext(
-                  context,
-                  canDrawManually: vm.isOfficer,
-                ),
+                createViewModel: () =>
+                    createMapViewModel(context, canDrawManually: vm.isOfficer),
               ),
             ),
           ),
@@ -265,10 +262,8 @@ class _HomeBody extends StatelessWidget {
       MaterialPageRoute(
         builder: (_) => MapView(
           parcelBrowser: true,
-          createViewModel: () => MapViewModel.forContext(
-            context,
-            canDrawManually: vm.isOfficer,
-          ),
+          createViewModel: () =>
+              createMapViewModel(context, canDrawManually: vm.isOfficer),
         ),
       ),
     ),

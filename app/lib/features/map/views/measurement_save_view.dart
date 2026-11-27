@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -108,11 +108,8 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
     // prefill จากร่างที่บันทึกไว้ — meta เก็บ payload ฟอร์มครบ
     final p = widget.initial;
     if (p != null) {
-      String s(String k) => '${p.meta?[k] ?? ''}';
-      String? e(String k) {
-        final v = s(k);
-        return v.isEmpty ? null : v;
-      }
+      String s(String k) => p.meta?.str(k) ?? '';
+      String? e(String k) => p.meta?.str(k);
 
       _nameCtrl.text = p.name.replaceAll(RegExp(r'\s*#\d+\s*$'), '');
       _yearCtrl.text = p.productionYear ?? s('productionYear');
@@ -139,9 +136,7 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
       final loss = s('hasLoss');
       if (loss.isNotEmpty) _losses.addAll(loss.split(', '));
       // รูปที่ถ่ายไว้ตอนบันทึกร่าง — prefill กลับกันรูปหายตอนแก้ไข
-      // (meta['photos'] อาจไม่ใช่ List เสมอ — เช็กชนิดก่อนเสมอ)
-      final metaPhotos = p.meta?['photos'];
-      for (final path in metaPhotos is List ? metaPhotos : const []) {
+      for (final path in p.meta?.photos ?? const []) {
         if (_photos.length >= 3) break;
         _photos.add(XFile('$path'));
       }
@@ -663,8 +658,8 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
                                 children: [
                                   ClipRRect(
                                     borderRadius: BorderRadius.circular(10),
-                                    child: Image.file(
-                                      File(_photos[i].path),
+                                    child: appFileImage(
+                                      _photos[i].path,
                                       width: 88,
                                       height: 88,
                                       cacheWidth: 176,
@@ -726,10 +721,9 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
                 const SizedBox(height: 32),
                 SizedBox(
                   height: 52,
-                  child: FilledButton.icon(
+                  child: FilledButton(
                     onPressed: () => _save(),
-                    icon: const Icon(Icons.cloud_upload_outlined),
-                    label: const Text(
+                    child: const Text(
                       'ส่งข้อมูลขึ้นระบบ (ออนไลน์)',
                       style: TextStyle(
                         fontSize: 16,
@@ -741,10 +735,9 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
                 const SizedBox(height: 12),
                 SizedBox(
                   height: 52,
-                  child: OutlinedButton.icon(
+                  child: OutlinedButton(
                     onPressed: () => _save(draft: true),
-                    icon: const Icon(Iconsax.save_2),
-                    label: const Text(
+                    child: const Text(
                       'บันทึกข้อมูลลงเครื่อง (ฉบับร่าง)',
                       style: TextStyle(fontSize: 16),
                     ),

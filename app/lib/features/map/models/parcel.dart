@@ -2,6 +2,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:maps_toolkit/maps_toolkit.dart' as mt;
 
 import 'package:brr/features/map/models/geo_outline.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
 
 /// A land parcel fetched from the backend — boundary coordinates plus
 /// a display name. Area is computed locally with the shoelace formula.
@@ -27,8 +28,9 @@ class Parcel {
   final String? productionYear;
 
   /// ข้อมูลประกอบแปลงจาก backend (`meta` object ใน payload) —
-  /// productionYear/officerName/caneType/village/… ใช้โชว์ตอนแตะแปลง
-  final Map<String, dynamic>? meta;
+  /// productionYear/officerName/caneType/village/… ใช้โชว์ตอนแตะแปลง;
+  /// typed accessor — view อ่าน `meta.caneType` แทน index ดิบ
+  final ParcelMeta? meta;
 
   /// Approval status — backend supplies it later; until then items
   /// land in the 'รออนุมัติ' tab.
@@ -79,7 +81,7 @@ class Parcel {
       }(),
       points: points,
       isDraft: json['isDraft'] == true,
-      meta: meta,
+      meta: meta == null ? null : ParcelMeta(meta),
       savedAt: DateTime.tryParse('${json['savedAt'] ?? ''}'),
       centerOverride:
           center == null ||
@@ -102,7 +104,7 @@ class Parcel {
     'status': status,
     'productionYear': productionYear,
     'isDraft': isDraft,
-    'meta': ?meta,
+    'meta': ?meta?.raw,
     'savedAt': ?savedAt?.toIso8601String(),
     'points': [
       for (final p in points)

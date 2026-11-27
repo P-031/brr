@@ -176,38 +176,74 @@ class _DownloadBody extends StatelessWidget {
     if (years.isEmpty) {
       return const Center(child: Text('ยังไม่มีแปลงให้ดาวน์โหลด'));
     }
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    return Column(
       children: [
-        const Text(
-          'เลือกปีการผลิตที่ต้องการดาวน์โหลด',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'พบ ${years.fold<int>(0, (s, e) => s + e.value)} แปลง — ข้อมูลจะถูกเก็บไว้แสดงบนแผนที่',
-          style: const TextStyle(color: Colors.black54, fontSize: 14),
-        ),
-        const SizedBox(height: 12),
-        // การ์ด "เลือกทั้งหมด" — ติ๊กเมื่อครบทุกปี
-        _yearCard(
-          icon: Iconsax.tick_square,
-          title: 'เลือกทั้งหมด',
-          subtitle: null,
-          selected: vm.selected.length == years.length,
-          onTap: () => vm.toggleAll(vm.selected.length != years.length),
-        ),
-        const SizedBox(height: 10),
-        for (final e in years) ...[
-          _yearCard(
-            icon: Icons.calendar_today,
-            title: e.key ?? _noYear,
-            subtitle: '${e.value} แปลง',
-            selected: vm.selected.contains(e.key),
-            onTap: () => vm.toggleYear(e.key, !vm.selected.contains(e.key)),
+        // แถบเครื่องมือ — เรียงปีใหม่/เก่า + รีเฟรช
+        // ชุดเดียวกับหน้าอนุมัติคำขอ/ข้อมูลฉบับร่าง
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 6, 0),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton.icon(
+                onPressed: vm.toggleSort,
+                icon: const Icon(Iconsax.sort, size: 24),
+                label: Text(
+                  vm.newestFirst ? 'ใหม่สุด' : 'เก่าสุด',
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                style: TextButton.styleFrom(foregroundColor: Colors.black87),
+              ),
+              IconButton(
+                iconSize: 32,
+                padding: const EdgeInsets.all(12),
+                icon: const Icon(Icons.autorenew),
+                tooltip: 'รีเฟรช',
+                onPressed: vm.loadIndex,
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-        ],
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text(
+                'เลือกปีการผลิตที่ต้องการดาวน์โหลด',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'พบ ${years.fold<int>(0, (s, e) => s + e.value)} แปลง — ข้อมูลจะถูกเก็บไว้แสดงบนแผนที่',
+                style: const TextStyle(color: Colors.black54, fontSize: 14),
+              ),
+              const SizedBox(height: 12),
+              // การ์ด "เลือกทั้งหมด" — ติ๊กเมื่อครบทุกปี
+              _yearCard(
+                icon: Iconsax.tick_square,
+                title: 'เลือกทั้งหมด',
+                subtitle: null,
+                selected: vm.selected.length == years.length,
+                onTap: () => vm.toggleAll(vm.selected.length != years.length),
+              ),
+              const SizedBox(height: 10),
+              for (final e in years) ...[
+                _yearCard(
+                  icon: Icons.calendar_today,
+                  title: e.key ?? _noYear,
+                  subtitle: '${e.value} แปลง',
+                  selected: vm.selected.contains(e.key),
+                  onTap: () =>
+                      vm.toggleYear(e.key, !vm.selected.contains(e.key)),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ],
+          ),
+        ),
       ],
     );
   }

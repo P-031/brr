@@ -56,6 +56,14 @@ class AuthViewModel extends ChangeNotifier {
   bool get isBusy => _status == AuthStatus.authenticating;
   String? get error => _error;
 
+  /// ล้าง error เมื่อผู้ใช้เริ่มแก้ข้อมูลในช่อง — ให้กรอบแดง/
+  /// แจ้งเตือนหายไปโดยไม่ต้องรอ submit รอบถัดไป
+  void clearError() {
+    if (_error == null) return;
+    _error = null;
+    notifyListeners();
+  }
+
   /// Which login field the error belongs to ('username'/'password').
   /// TODO: populated from backend/Keycloak field-error details later;
   /// null for now.

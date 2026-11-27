@@ -1,10 +1,11 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
+import 'package:brr/features/map/models/activity_draft.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 
 /// หน้า "ข้อมูลกิจกรรม" — ดูข้อมูลที่บันทึกไว้อย่างเดียว
@@ -14,10 +15,10 @@ class ActivityViewView extends StatelessWidget {
   const ActivityViewView({super.key, required this.vm, required this.activity});
 
   final ParcelDetailViewModel vm;
-  final Map<String, dynamic> activity;
+  final ActivityDraft activity;
 
-  static String _fmtThaiDate(String? iso) {
-    final d = DateTime.tryParse('$iso');
+  static String _fmtThaiDate(Object? iso) {
+    final d = iso is DateTime ? iso : DateTime.tryParse('$iso');
     if (d == null) return '—';
     return '${d.day}/${d.month}/${d.year + 543}';
   }
@@ -30,9 +31,9 @@ class ActivityViewView extends StatelessWidget {
         '${d.minute.toString().padLeft(2, '0')}';
   }
 
-  String _s(String k) => '${activity[k] ?? ''}'.trim();
+  String _s(String k) => activity.strOrEmpty(k);
 
-  bool? _b(String k) => activity[k] is bool ? activity[k] as bool : null;
+  bool? _b(String k) => activity.boolOf(k);
 
   String _yesNo(bool? v, [String yes = 'ทำ', String no = 'ไม่ทำ']) => v == null
       ? '—'
@@ -109,8 +110,7 @@ class ActivityViewView extends StatelessWidget {
   }
 
   Widget _photos() {
-    final rawPhotos = activity['photos'];
-    final photos = rawPhotos is List ? rawPhotos : const [];
+    final photos = activity.photos;
     if (photos.isEmpty) return const SizedBox.shrink();
     return Container(
       width: double.infinity,
@@ -139,8 +139,8 @@ class ActivityViewView extends StatelessWidget {
               for (final p in photos)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
-                  child: Image.file(
-                    File('$p'),
+                  child: appFileImage(
+                    p,
                     width: 100,
                     height: 100,
                     cacheWidth: 200,
@@ -165,8 +165,7 @@ class ActivityViewView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rawRounds = activity['fertilizerRounds'];
-    final rounds = rawRounds is List ? rawRounds : const [];
+    final rounds = activity.fertilizerRounds;
     return Scaffold(
       backgroundColor: const Color(0xFFF4F4F4),
       appBar: brrAppBar('ข้อมูลกิจกรรม'),
@@ -185,12 +184,12 @@ class ActivityViewView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _row('บันทึกเมื่อ', _fmtThaiTime('${activity['createdAt']}')),
+                _row('บันทึกเมื่อ', _fmtThaiTime(activity.createdAt)),
                 _row(
                   'สถานะ',
-                  activity['detailPending'] == true
+                  activity.detailPending
                       ? 'รอกรอกรายละเอียด'
-                      : switch ('${activity['submitStatus'] ?? 'pending'}') {
+                      : switch (activity.submitStatus) {
                           'sent' => 'นำส่งแล้ว',
                           'failed' => 'นำส่งไม่สำเร็จ',
                           'queued' => 'รอส่งอัตโนมัติเมื่อออนไลน์',
@@ -235,21 +234,18 @@ class ActivityViewView extends StatelessWidget {
             _row('ค่าปุ๋ย MPI', _yesNo(_b('mpiApplied'))),
             for (var i = 0; i < rounds.length; i++)
               ...() {
-                final m = rounds[i] is Map
-                    ? Map<String, dynamic>.from(rounds[i] as Map)
-                    : <String, dynamic>{};
-                String v(String k) => '${m[k] ?? ''}'.trim();
-                final npk = v('npk').isNotEmpty
-                    ? v('npk')
+                final r = rounds[i];
+                final npk = (r.npk ?? '').isNotEmpty
+                    ? r.npk!
                     : [
-                        if (v('npkN').isNotEmpty) 'N:${v('npkN')}',
-                        if (v('npkP').isNotEmpty) 'P:${v('npkP')}',
-                        if (v('npkK').isNotEmpty) 'K:${v('npkK')}',
+                        if ((r.n ?? '').isNotEmpty) 'N:${r.n}',
+                        if ((r.p ?? '').isNotEmpty) 'P:${r.p}',
+                        if ((r.k ?? '').isNotEmpty) 'K:${r.k}',
                       ].join(' ');
                 return [
                   _subHead('รอบที่ ${i + 1}'),
-                  _row('วันที่ใส่', _fmtThaiDate(v('date'))),
-                  _row('อัตรา', v('rate'), unit: 'กก./ไร่'),
+                  _row('วันที่ใส่', _fmtThaiDate(r.date)),
+                  _row('อัตรา', r.rate ?? '', unit: 'กก./ไร่'),
                   _row('สูตรปุ๋ย', npk),
                 ];
               }(),

@@ -61,16 +61,17 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         // default เว้นขอบ 40px ต่อข้าง → dialog แคบเมื่อเทียบจอ
-        insetPadding: const EdgeInsets.symmetric(
-          horizontal: 24,
-          vertical: 24,
-        ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         titleTextStyle: const TextStyle(
           fontSize: 20,
           fontWeight: FontWeight.bold,
           color: Colors.black87,
         ),
         contentTextStyle: const TextStyle(fontSize: 17, color: Colors.black87),
+      ),
+      // cursor พิมพ์เทาเข้มทั้งแอป — ชัดบนช่องขาว/เทา
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: Colors.grey.shade800,
       ),
       cardTheme: CardThemeData(
         color: Colors.white,

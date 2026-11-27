@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
 
 /// uuid v4 ในเครื่อง — ใช้เป็น serverId ของกิจกรรม (backend
 /// บังคับ id เป็น uuid + dedup ด้วย id นี้ ห้ามเปลี่ยนข้าม retry)
@@ -241,7 +242,7 @@ class ParcelLocalStore {
     }
 
     for (final d in await loadDrafts()) {
-      collect(d.meta?['photos']);
+      collect(d.meta?.photos);
     }
     for (final a in await _loadActivities()) {
       collect(a['photos']);
@@ -329,7 +330,10 @@ class ParcelLocalStore {
       variety: d.variety,
       owner: d.owner,
       productionYear: d.productionYear,
-      meta: {...?d.meta, 'confirmedAt': DateTime.now().toIso8601String()},
+      meta: ParcelMeta({
+        ...?d.meta?.raw,
+        'confirmedAt': DateTime.now().toIso8601String(),
+      }),
       status: 'confirmed',
       points: d.points,
       isDraft: d.isDraft,
@@ -348,23 +352,23 @@ class ParcelLocalStore {
   /// คืนของเดิม ไม่เขียนทับ
   Future<String> ensureClientId(Parcel draft, String newId) =>
       _serialized(() async {
-        final raw = draft.meta?['clientId'];
-        if (raw is String && raw.isNotEmpty) return raw;
+        final raw = draft.meta?.clientId;
+        if (raw != null && raw.isNotEmpty) return raw;
         final prefs = await SharedPreferences.getInstance();
         final drafts = await loadDrafts();
         final i = drafts.indexWhere((d) => d.id == draft.id);
         if (i < 0) return newId;
         final d = drafts[i];
         // ระหว่างรอ queue อาจมีใคร stamp ไปแล้ว — เช็คซ้ำก่อนเขียน
-        final existing = d.meta?['clientId'];
-        if (existing is String && existing.isNotEmpty) return existing;
+        final existing = d.meta?.clientId;
+        if (existing != null && existing.isNotEmpty) return existing;
         drafts[i] = Parcel(
           id: d.id,
           name: d.name,
           variety: d.variety,
           owner: d.owner,
           productionYear: d.productionYear,
-          meta: {...?d.meta, 'clientId': newId},
+          meta: ParcelMeta({...?d.meta?.raw, 'clientId': newId}),
           status: d.status,
           points: d.points,
           isDraft: d.isDraft,
@@ -405,8 +409,7 @@ class ParcelLocalStore {
       final removed = <Parcel>[];
       drafts.removeWhere((d) {
         if (d.status != 'confirmed') return false;
-        final stamp =
-            DateTime.tryParse('${d.meta?['confirmedAt'] ?? ''}') ?? d.savedAt;
+        final stamp = d.meta?.confirmedAt ?? d.savedAt;
         final prune = stamp == null || stamp.isBefore(cutoff);
         if (prune) removed.add(d);
         return prune;
@@ -417,10 +420,7 @@ class ParcelLocalStore {
         jsonEncode([for (final d in drafts) d.toJson()]),
       );
       await _deleteUnreferenced(
-        removed.expand((d) {
-          final ph = d.meta?['photos'];
-          return ph is List ? ph : const [];
-        }),
+        removed.expand((d) => d.meta?.photos ?? const []),
       );
       return removed.length;
     });
@@ -439,10 +439,7 @@ class ParcelLocalStore {
     // ไม่ให้ op ทั้งตัวรายงาน fail ทั้งที่ลบ entry สำเร็จ
     // ไฟล์ที่ record อื่นยังอ้าง (ร่างใหม่/กิจกรรม) ไม่ถูกลบ
     await _deleteUnreferenced(
-      removed.expand((d) {
-        final ph = d.meta?['photos'];
-        return ph is List ? ph : const [];
-      }),
+      removed.expand((d) => d.meta?.photos ?? const []),
     );
   });
 

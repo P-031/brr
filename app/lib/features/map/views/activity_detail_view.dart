@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
@@ -10,13 +10,17 @@ import 'package:brr/core/widgets/digit_formatter.dart';
 import 'package:brr/core/widgets/discard_guard.dart';
 import 'package:brr/core/widgets/image_source_sheet.dart';
 import 'package:brr/core/widgets/option_popup.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/core/widgets/thai_date_picker.dart';
 import 'package:brr/features/map/models/activity_calc.dart';
+import 'package:brr/features/map/models/activity_draft.dart';
+import 'package:brr/features/map/models/fert_round.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
+import 'package:brr/features/map/models/plot_detail.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 import 'package:brr/features/map/widgets/fert_round_dialog.dart';
 import 'package:brr/features/map/widgets/unit_field.dart';
-import 'package:brr/core/utils/json_safe.dart';
 
 part 'activity_detail_sections.dart';
 part 'activity_detail_widgets.dart';
@@ -40,7 +44,7 @@ class ActivityDetailView extends StatefulWidget {
 
   /// ร่างที่บันทึกไว้ในเครื่อง — มีค่าเมื่อเปิดมาแก้ไขจาก
   /// หน้า "นำส่งกิจกรรม" (prefill ทุกช่อง + บันทึกทับรายการเดิม)
-  final Map<String, dynamic>? draft;
+  final ActivityDraft? draft;
 
   @override
   State<ActivityDetailView> createState() => _ActivityDetailViewState();
@@ -98,7 +102,7 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
   void initState() {
     super.initState();
     // prefill กลุ่มอ้อยจากข้อมูลแปลงถ้ามี
-    _caneGroup = widget.vm.parcel.meta?['caneGroup']?.toString();
+    _caneGroup = widget.vm.parcel.meta?.caneGroup;
     _photos.addAll(widget.photoPaths.take(3));
     _prefillDraft();
     _recoverLostPhoto();
@@ -169,21 +173,18 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
     } catch (_) {}
   }
 
-  void _fillDraft(Map<String, dynamic> d) {
-    String s(String k) => '${d[k] ?? ''}';
+  void _fillDraft(ActivityDraft d) {
+    String s(String k) => d.str(k) ?? '';
     void fill(TextEditingController c, String k) {
       final v = s(k);
       if (v.isNotEmpty) c.text = v;
     }
 
-    String? e(String k) {
-      final v = s(k);
-      return v.isEmpty ? null : v;
-    }
+    String? e(String k) => d.str(k);
 
     // bool จากข้อมูลเครื่อง — ผิดชนิด (เช่น ร่างเวอร์ชันเก่าเก็บเป็น
     // "true" string) → null แทนที่จะ throw ลาก prefill ทั้งชุดหาย
-    bool? b(String k) => d[k] is bool ? d[k] as bool : null;
+    bool? b(String k) => d.boolOf(k);
 
     final planted = DateTime.tryParse(s('plantedAt'));
     if (planted != null) {
@@ -197,23 +198,7 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
     fill(_pCtrl, 'npkP');
     fill(_kCtrl, 'npkK');
     _mpiApplied = b('mpiApplied');
-    final roundsRaw = d['fertilizerRounds'];
-    if (roundsRaw is List) {
-      for (final r in roundsRaw) {
-        if (r is! Map) continue;
-        final m = Map<String, dynamic>.from(r);
-        _rounds.add(
-          FertRound(
-            date: DateTime.tryParse('${m['date']}'),
-            rate: '${m['rate'] ?? ''}',
-            npk: '${m['npk'] ?? ''}',
-            n: '${m['npkN'] ?? ''}',
-            p: '${m['npkP'] ?? ''}',
-            k: '${m['npkK'] ?? ''}',
-          ),
-        );
-      }
-    }
+    _rounds.addAll(d.fertilizerRounds);
     _organicType = e('organicFertilizerType');
     fill(_organicRateCtrl, 'organicRate');
     _organicDate = DateTime.tryParse(s('organicDate'));
@@ -248,15 +233,14 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
     fill(_cutLossKgCtrl, 'cutLossKgPerRai');
     fill(_cutLossTonCtrl, 'cutLossTons');
     _cutLossReason = e('cutLossReason');
-    _seedCane = d['seedCane'] == true;
+    _seedCane = d.seedCane;
     fill(_seedNoteCtrl, 'seedCaneNote');
     fill(_suggestionCtrl, 'suggestion');
     // รูปที่ persist ไว้ตอนบันทึกร่าง — ใช้ของร่างแทน photoPaths
-    final draftPhotos = d['photos'];
-    if (draftPhotos is List && draftPhotos.isNotEmpty) {
+    if (d.photos.isNotEmpty) {
       _photos
         ..clear()
-        ..addAll([for (final p in draftPhotos) '$p'].take(3));
+        ..addAll(d.photos.take(3));
     }
   }
 
@@ -370,14 +354,12 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
       child: Scaffold(
         backgroundColor: const Color(0xFFF4F4F4),
         appBar: brrAppBar('บันทึกกิจกรรม ครั้งที่ ${widget.activityNo}'),
-        body: FutureBuilder<Map<String, dynamic>?>(
+        body: FutureBuilder<PlotDetail?>(
           future: widget.vm.detail,
           builder: (context, snap) {
-            final meta = asStringMap(snap.data?['meta']) ?? p.meta ?? const {};
-            final rawArea = snap.data?['area'];
-            final areaMap = rawArea is Map<String, dynamic> ? rawArea : null;
-            final rai = _areaRai =
-                toDoubleOrNull(areaMap?['raiDecimal']) ?? p.areaRai;
+            final detail = snap.data;
+            final meta = detail?.meta ?? p.meta ?? const ParcelMeta();
+            final rai = _areaRai = detail?.area?.raiDecimal ?? p.areaRai;
             final cards = <Widget>[
               _summaryCard(meta, rai),
               const SizedBox(height: 14),

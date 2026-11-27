@@ -1,14 +1,14 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:provider/provider.dart';
 
 import 'package:brr/core/services/api_client.dart';
 import 'package:brr/features/map/data/location_service.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
 import 'package:brr/features/map/data/satellite_thumb_service.dart';
 import 'package:brr/features/map/models/sat_thumb.dart';
+import 'package:brr/features/map/viewmodels/plot_download_viewmodel.dart';
 import 'package:brr/features/plot_activities/models/plot_list_item.dart';
 
 /// หน้ากิจกรรมแปลง — รายการแปลงแบบเพจ (30/ครั้ง) + ตัวกรองจาก backend
@@ -23,17 +23,30 @@ class PlotActivitiesViewModel extends ChangeNotifier {
   /// สร้างจาก session api — view ส่งแค่นี้ ไม่ต้องเห็น ParcelService
   PlotActivitiesViewModel.forApi(ApiClient? api) : this(ParcelService(api));
 
-  /// หยิบ ApiClient จาก Provider ที่ root — view ไม่ต้องถือ
-  /// type ของชั้น data ส่งต่อเอง (MVVM)
-  factory PlotActivitiesViewModel.forContext(BuildContext context) =>
-      PlotActivitiesViewModel.forApi(context.read<ApiClient>());
-
   final ParcelService _service;
   final LocationService _location = LocationService();
 
   /// loader รูปดาวเทียมให้ widget SatelliteThumb — view ไม่เห็น
   /// ชั้น data ตรงๆ
   SatThumbLoader get satThumb => SatelliteThumbService.load;
+
+  /// สร้าง VM หน้าดาวน์โหลดข้อมูลแปลง (เลือกปีก่อนโหลด) —
+  /// view ไม่เห็น ParcelService ตรงๆ เหมือน MapViewModel
+  PlotDownloadViewModel createDownloadVm() => PlotDownloadViewModel(_service);
+
+  /// ดาวน์โหลดข้อมูลแปลง+จุดเสี่ยงล่าสุด — ปุ่มข้างฟิลเตอร์
+  /// จุดเสี่ยงพังไม่ขวางแปลง (refresh ทำต่อเสมอ)
+  /// คืน error text เมื่อล้มเหลว ให้ view แจ้งผล
+  Future<String?> downloadFresh() async {
+    String? err;
+    try {
+      await _service.downloadRiskPoints();
+    } catch (e) {
+      err = '$e'.replaceFirst('Exception: ', '');
+    }
+    await refresh();
+    return err ?? _error;
+  }
 
   /// ตำแหน่งผู้ใช้ปัจจุบัน (ปุ่มโฟกัส GPS บนแผนที่ย่อ)
   Future<LatLng?> currentPosition() => _location.currentPosition();

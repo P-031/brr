@@ -1,10 +1,11 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:provider/provider.dart';
 
+import 'package:brr/app_di.dart';
 import 'package:brr/core/config/app_info.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
@@ -23,7 +24,7 @@ class MenuView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: MenuViewModel.forContext,
+      create: createMenuViewModel,
       child: const _MenuBody(),
     );
   }
@@ -50,7 +51,7 @@ class _MenuBody extends StatelessWidget {
                     radius: 32,
                     backgroundColor: Colors.white,
                     backgroundImage: user?.photoPath != null
-                        ? FileImage(File(user!.photoPath!))
+                        ? appImageProvider(user!.photoPath!)
                         : null,
                     onBackgroundImageError: user?.photoPath != null
                         ? (_, _) {}
@@ -105,9 +106,11 @@ class _MenuBody extends StatelessWidget {
             child: Card(
               child: Column(
                 children: [
+                  // คิวแก้ไขค้างส่ง — เฉพาะ officer (farmer
+                  // ไม่มี flow บันทึกแปลงให้ค้าง) ไว้บนสุดของการ์ด
+                  if (vm.isOfficer) const _FailedEditsTile(),
                   // หน้าตัดสินคำขอ — เฉพาะ officer (backend กัน
-                  // 403 อีกชั้นถ้า farmer ยิงตรง) ไว้บนสุดเพราะ
-                  // คืองานที่ต้องทำบ่อยสุด
+                  // 403 อีกชั้นถ้า farmer ยิงตรง)
                   if (vm.isOfficer)
                     _item(
                       context,
@@ -157,7 +160,6 @@ class _MenuBody extends StatelessWidget {
                       height: 32,
                     ),
                   ),
-                  const _FailedEditsTile(),
                 ],
               ),
             ),
@@ -328,7 +330,7 @@ Future<bool?> _confirmSignOut(BuildContext context) => showDialog<bool>(
           Expanded(
             child: FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: Colors.red,
+                backgroundColor: Colors.red.shade700,
                 padding: const EdgeInsets.symmetric(vertical: 16),
               ),
               onPressed: () => Navigator.of(ctx).pop(true),

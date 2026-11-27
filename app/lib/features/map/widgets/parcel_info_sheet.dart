@@ -7,7 +7,11 @@ import 'package:brr/core/utils/thai_date.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/core/widgets/sheet_close_button.dart';
+import 'package:brr/features/map/models/activity_draft.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
+import 'package:brr/features/map/models/plot_detail.dart';
+import 'package:brr/features/map/models/saved_records.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 import 'package:brr/features/map/views/activity_drafts_view.dart';
 import 'package:brr/features/map/views/activity_history_view.dart';
@@ -18,7 +22,6 @@ import 'package:brr/features/map/views/parcel_edit_views.dart';
 import 'package:brr/features/map/widgets/cut_status_sheet.dart';
 import 'package:brr/features/map/widgets/plot_project_sheet.dart';
 import 'package:brr/features/map/widgets/risk_point_sheet.dart';
-import 'package:brr/core/utils/json_safe.dart';
 part 'parcel_info_sections.dart';
 
 
@@ -85,19 +88,19 @@ class _ParcelInfoSheet extends StatefulWidget {
 class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
   /// จุดเสี่ยงที่บันทึกไว้ในเครื่องของแปลง — การ์ด preview ใช้โชว์
   /// สถานะ; refresh หลัง sheet ฟอร์มบันทึกกลับมา
-  late Future<Map<String, dynamic>?> _riskPoint = widget.vm.riskPoint();
+  late Future<RiskPointRecord?> _riskPoint = widget.vm.riskPoint();
 
   /// กิจกรรมที่บันทึกไว้ในเครื่อง — subtitle การ์ดนำส่งนับจำนวน
   /// จริง; refresh หลังกลับจากหน้ารายการ (อาจลบ/เพิ่มรายการ)
-  late Future<List<Map<String, dynamic>>> _acts = widget.vm.activityDrafts();
+  late Future<List<ActivityDraft>> _acts = widget.vm.activityDrafts();
 
   /// จำนวนกิจกรรมใหม่ที่ยังไม่ได้เปิดดู — badge แดงบนปุ่ม
   late Future<int> _unseen = widget.vm.unseenActivityCount();
 
 
   /// meta/farmer ล่าสุดที่ build เตรียมไว้ — ปุ่มเมนูอ่านตอนกด
-  Map<String, dynamic> _meta = const {};
-  Map<String, dynamic>? _farmer;
+  ParcelMeta _meta = const ParcelMeta();
+  FarmerInfo? _farmer;
 
   /// ตัวเลือกจุดเสี่ยงจาก backend (/meta/options → riskLevels)
   late final Future<FormOptions> _options = widget.vm.loadOptions();
@@ -129,12 +132,12 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
 
   /// วันปลูก — meta.plantedAt ยังไม่มีใน schema ตอนนี้ fallback
   /// createdAt ของ record ไปก่อน (เปลี่ยนทีหลังได้จุดเดียว)
-  static DateTime? _plantedDate(Map meta, Map<String, dynamic>? detail) {
+  static DateTime? _plantedDate(ParcelMeta meta, PlotDetail? detail) {
     for (final k in ['plantedAt', 'plantDate', 'plantedDate']) {
       final d = DateTime.tryParse('${meta[k]}');
       if (d != null) return d;
     }
-    return DateTime.tryParse('${detail?['createdAt']}');
+    return detail?.createdAt;
   }
 
   static String _fmtDate(DateTime d) => formatThaiDate(d);
@@ -168,16 +171,16 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
     final p = widget.vm.parcel;
     return ListenableBuilder(
       listenable: widget.vm,
-      builder: (context, _) => FutureBuilder<Map<String, dynamic>?>(
+      builder: (context, _) => FutureBuilder<PlotDetail?>(
         future: widget.vm.detail,
         builder: (context, snap) {
           final detail = snap.data;
-          final meta = asStringMap(detail?['meta']) ?? p.meta ?? const {};
-          final farmer = asStringMap(detail?['farmer']);
+          final meta = detail?.meta ?? p.meta ?? const ParcelMeta();
+          final farmer = detail?.farmer;
           _meta = meta;
           _farmer = farmer;
-          final farmerName = _str(farmer?['displayName']) ?? p.owner;
-          final farmerCode = _str(farmer?['username']) ?? _str(farmer?['id']);
+          final farmerName = farmer?.displayName ?? p.owner;
+          final farmerCode = farmer?.username ?? farmer?.id;
           final loadingDetail =
               snap.connectionState != ConnectionState.done && !p.isDraft;
 
@@ -188,15 +191,11 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
           // พื้นที่แบบละเอียด "x ไร่ y งาน z ตร.วา" — detail มี area
           // จาก backend (splitThaiArea); draft ไม่มี detail ใช้คำนวณ
           // ฝั่งเครื่องแทน
-          final areaMap = asStringMap(detail?['area']);
-          final areaText = areaMap == null
-              ? p.areaThai
-              : '${areaMap['rai'] ?? 0} ไร่ ${areaMap['ngan'] ?? 0} งาน '
-                    '${(toDoubleOrNull(areaMap['wa']) ?? 0).toStringAsFixed(0)} ตร.วา';
-          final grade = _str(meta['grade']) ?? _str(meta['plotGrade']);
+          final areaText = detail?.area?.label ?? p.areaThai;
+          final grade = meta.grade;
           final status = p.isDraft
               ? 'แปลงร่าง (ยังไม่บันทึก)'
-              : _str(p.status) ?? _str(detail?['status']);
+              : _str(p.status) ?? detail?.status;
           final landNo = p.landNo;
           // รหัสแปลง = เลข #NNN ท้ายชื่อ (schema ไม่มีฟิลด์แยก)
           final plotCode = p.plotCode;
@@ -207,17 +206,17 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
             ('ชื่อแปลง', landNo, false),
             (
               'ปีการผลิต',
-              _str(meta['productionYear']) ?? p.productionYear,
+              meta.productionYear ?? p.productionYear,
               false,
             ),
-            ('ประเภทอ้อย', _str(meta['caneType']), false),
+            ('ประเภทอ้อย', meta.caneType, false),
             ('รหัสชาวไร่', farmerCode, true),
             ('ชื่อ(ชาวไร่)', farmerName, false),
-            ('ชื่อ(ผู้ดูแล)', _str(meta['officerName']), false),
+            ('ชื่อ(ผู้ดูแล)', meta.officerName, false),
             ('พื้นที่', areaText, true),
-            ('เขต', _str(meta['zone']), false),
-            ('รูท', _str(meta['rootNo']), false),
-            ('ลำดับ', _str(meta['sequenceNo']), false),
+            ('เขต', meta.zone, false),
+            ('รูท', meta.rootNo, false),
+            ('ลำดับ', meta.sequenceNo, false),
             ('ปลูกเมื่อ', planted == null ? null : _fmtDate(planted), false),
             ('สถานะแปลง', status, false),
           ];
@@ -463,13 +462,11 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                FutureBuilder<List<Map<String, dynamic>>>(
+                FutureBuilder<List<ActivityDraft>>(
                   future: _acts,
                   builder: (context, snap) {
                     final items = snap.data ?? const [];
-                    final pending = items
-                        .where((a) => a['detailPending'] == true)
-                        .length;
+                    final pending = items.where((a) => a.detailPending).length;
                     final String sub;
                     final Color subColor;
                     if (pending > 0) {
@@ -577,11 +574,11 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                       for (final l in snap.data?.riskLevels ?? const <String>[])
                         riskDisplayName(l),
                     ].reversed.toList();
-                    return FutureBuilder<Map<String, dynamic>?>(
+                    return FutureBuilder<RiskPointRecord?>(
                       future: _riskPoint,
                       builder: (context, r) {
                         final saved = r.data;
-                        final savedType = '${saved?['type'] ?? ''}';
+                        final savedType = saved?.type ?? '';
                         // สีตามประเภทที่บันทึก (น้ำท่วม=แดง/แล้ง=ส้ม/50-50=เหลือง)
                         // ยังไม่บันทึก = ขาวเทาปกติ
                         final (icon, bg, fg) = savedType.isEmpty
@@ -651,8 +648,8 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                                 if (saved != null) ...[
                                   const SizedBox(height: 10),
                                   Text(
-                                    '${riskDisplayName(savedType)} • ระดับ ${saved['severity'] ?? '—'}'
-                                    '${'${saved['note'] ?? ''}'.isEmpty ? '' : ' • ${saved['note']}'}',
+                                    '${riskDisplayName(savedType)} • ระดับ ${saved.severity ?? '—'}'
+                                    '${saved.note == null ? '' : ' • ${saved.note}'}',
                                     style: TextStyle(
                                       fontSize: 14.5,
                                       fontWeight: FontWeight.bold,

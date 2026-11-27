@@ -1,12 +1,16 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:brr/features/auth/models/user_profile.dart';
-import 'package:brr/features/auth/viewmodels/auth_viewmodel.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
+import 'package:brr/features/map/data/satellite_thumb_service.dart';
+import 'package:brr/features/map/models/activity_draft.dart';
+import 'package:brr/features/map/models/fert_round.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/plot_detail.dart';
+import 'package:brr/features/map/models/saved_records.dart';
+import 'package:brr/features/map/models/sat_thumb.dart';
 
 /// ViewModel ของ flow "ข้อมูลแปลง" ทั้งหมด — info sheet, หน้ารายละเอียด
 /// และ 3 หน้าแก้ไข/คำขอใต้เมนู ⋮ แชร์ instance เดียวกัน ดังนั้น
@@ -27,22 +31,13 @@ class ParcelDetailViewModel extends ChangeNotifier {
     unawaited(_service.fetchOptions().catchError((_) => const FormOptions()));
   }
 
-  /// สร้างจาก context — VM เป็นคนอ่าน session user เอง ให้ view
-  /// ส่งแค่ context ไม่ต้องรู้เรื่อง AuthViewModel (ใช้เติม
-  /// recordedBy/recordedByRole ตอนบันทึกเอง)
-  factory ParcelDetailViewModel.forContext(
-    BuildContext context, {
-    required Parcel parcel,
-    required ParcelService service,
-  }) => ParcelDetailViewModel(
-    parcel: parcel,
-    service: service,
-    user: context.read<AuthViewModel>().user,
-  );
-
   final Parcel parcel;
   final ParcelService _service;
   final UserProfile? _user;
+
+  /// loader รูปดาวเทียมให้ widget SatelliteThumb — view ไม่เห็น
+  /// ชั้น data ตรง (MVVM)
+  SatThumbLoader get satThumb => SatelliteThumbService.load;
 
   bool _disposed = false;
 
@@ -56,12 +51,12 @@ class ParcelDetailViewModel extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<Map<String, dynamic>?>? _detail;
+  Future<PlotDetail?>? _detail;
 
   /// `/plots/:id` — cache future เดียวกันให้ sheet/detail/edit ใช้ร่วม
   /// (แปลง draft ไม่มีบน server → resolve null ทันที)
-  Future<Map<String, dynamic>?> get detail => _detail ??= parcel.isDraft
-      ? Future<Map<String, dynamic>?>.value(null)
+  Future<PlotDetail?> get detail => _detail ??= parcel.isDraft
+      ? Future<PlotDetail?>.value(null)
       : _service.fetchParcelDetail(parcel.id);
 
   /// ตัวเลือกฟอร์มจาก `GET /meta/options` — โหลดใหม่ทุกครั้งที่หน้า
@@ -77,7 +72,7 @@ class ParcelDetailViewModel extends ChangeNotifier {
 
   /// กิจกรรมที่บันทึกไว้ในเครื่องของแปลง — ใหม่สุดก่อน
   /// (หน้า "นำส่งกิจกรรมที่บันทึกไว้ในเครื่อง")
-  Future<List<Map<String, dynamic>>> activityDrafts() =>
+  Future<List<ActivityDraft>> activityDrafts() =>
       _service.activitiesFor(parcel.id);
 
   /// ลบกิจกรรมในเครื่อง (+ รูปที่ persist ไว้ตามรายการ)
@@ -87,7 +82,7 @@ class ParcelDetailViewModel extends ChangeNotifier {
   /// นำส่งกิจกรรมร่างขึ้นระบบ — คืน true เมื่อออฟไลน์แล้วถูก
   /// คิวไว้ส่งอัตโนมัติ (UI แสดง "บันทึกไว้ส่งเมื่อออนไลน์" แทน
   /// error); พลาดอื่น throw เพื่อให้ UI แจ้งเหตุผล
-  Future<bool> submitActivity(Map<String, dynamic> activity) async {
+  Future<bool> submitActivity(ActivityDraft activity) async {
     try {
       await _service.submitActivity(parcel.id, activity);
       return false;
@@ -103,7 +98,7 @@ class ParcelDetailViewModel extends ChangeNotifier {
   Future<void> markActivitiesSeen() => _service.markActivitiesSeen(parcel.id);
 
   /// การยืนยันแปลงข้ามปีล่าสุดของแปลง — เก็บในเครื่องรอ endpoint
-  Future<Map<String, dynamic>?> parcelConfirm() =>
+  Future<ParcelConfirmRecord?> parcelConfirm() =>
       _service.parcelConfirmFor(parcel.id);
 
   /// รายการปีการผลิตสำหรับ dropdown "ปีการผลิตเป้าหมาย" —
@@ -141,7 +136,7 @@ class ParcelDetailViewModel extends ChangeNotifier {
     String? npkP,
     String? npkK,
     bool? mpiApplied,
-    List<Map<String, dynamic>>? fertilizerRounds,
+    List<FertRound>? fertilizerRounds,
     String? organicFertilizerType,
     String? organicRate,
     String? organicDate,
@@ -231,7 +226,7 @@ class ParcelDetailViewModel extends ChangeNotifier {
   );
 
   /// จุดเสี่ยงภัยพิบัติของแปลง — เก็บในเครื่องรอ endpoint
-  Future<Map<String, dynamic>?> riskPoint() => _service.riskPointFor(parcel.id);
+  Future<RiskPointRecord?> riskPoint() => _service.riskPointFor(parcel.id);
 
   Future<void> saveRiskPoint({
     required String type,
@@ -247,7 +242,7 @@ class ParcelDetailViewModel extends ChangeNotifier {
   );
 
   /// โครงการส่งเสริมที่เลือกไว้ของแปลง — เก็บในเครื่องรอ endpoint
-  Future<Map<String, dynamic>?> plotProject() =>
+  Future<PlotProjectRecord?> plotProject() =>
       _service.plotProjectFor(parcel.id);
 
   Future<void> savePlotProject({
@@ -262,7 +257,7 @@ class ParcelDetailViewModel extends ChangeNotifier {
   );
 
   /// สถานะแปลงตัดที่บันทึกไว้ในเครื่อง — เก็บในเครื่องรอ endpoint
-  Future<Map<String, dynamic>?> cutStatus() => _service.cutStatusFor(parcel.id);
+  Future<CutStatusRecord?> cutStatus() => _service.cutStatusFor(parcel.id);
 
   Future<void> saveCutStatus({
     required String status,
@@ -286,8 +281,7 @@ class ParcelDetailViewModel extends ChangeNotifier {
   /// คืน true เมื่อออฟไลน์ → บันทึกเข้าคิวในเครื่อง ส่งเองเมื่อเน็ตกลับ
   Future<bool> updateRouteSeq({String? rootNo, String? sequenceNo}) async {
     final current = await detail;
-    final rawVersion = current?['version'];
-    final version = rawVersion is int ? rawVersion : null;
+    final version = current?.version;
     if (version == null) {
       throw Exception('ยังโหลดข้อมูลแปลงไม่ครบ ลองใหม่อีกครั้ง');
     }

@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
@@ -9,9 +9,11 @@ import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/core/widgets/discard_guard.dart';
 import 'package:brr/core/widgets/image_source_sheet.dart';
 import 'package:brr/core/widgets/option_popup.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
+import 'package:brr/features/map/models/plot_detail.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
-import 'package:brr/core/utils/json_safe.dart';
 
 /// หน้า "ยืนยันแปลงข้ามปี" — การ์ดสรุปแปลง + เลือกปีเป้าหมาย +
 /// สถานะแปลง + ข้อเสนอแนะ + รูปถ่าย (สูงสุด 3)
@@ -40,17 +42,17 @@ class _ParcelConfirmViewState extends State<ParcelConfirmView> {
       [_noteCtrl.text, '$_targetYear', '$_status', _photos.join(',')].join('|');
 
   late final Future<
-    ({List<String> years, FormOptions? opts, Map meta, double rai})
+    ({List<String> years, FormOptions? opts, ParcelMeta meta, double rai})
   >
   _dataFut = _load();
 
-  Future<({List<String> years, FormOptions? opts, Map meta, double rai})>
+  Future<({List<String> years, FormOptions? opts, ParcelMeta meta, double rai})>
   _load() async {
     // catch ทีละ call — ออฟไลน์/endpoint พังตัวใดตัวหนึ่งไม่ให้
     // ทั้งหน้าว่าง (เดิม future ล้ม = ไม่มี error UI แสดงอะไรเลย)
     List<String> years = const [];
     FormOptions? opts;
-    Map<String, dynamic>? detail;
+    PlotDetail? detail;
     try {
       years = await widget.vm.loadYears();
     } catch (_) {}
@@ -61,12 +63,8 @@ class _ParcelConfirmViewState extends State<ParcelConfirmView> {
       detail = await widget.vm.detail;
     } catch (_) {}
     // meta/พื้นที่ล่าสุดจาก /plots/:id — fallback ข้อมูลแปลงที่มีอยู่
-    final meta =
-        asStringMap(detail?['meta']) ?? widget.vm.parcel.meta ?? const {};
-    final rawArea = detail?['area'];
-    final rai =
-        toDoubleOrNull(rawArea is Map ? rawArea['raiDecimal'] : null) ??
-        widget.vm.parcel.areaRai;
+    final meta = detail?.meta ?? widget.vm.parcel.meta ?? const ParcelMeta();
+    final rai = detail?.area?.raiDecimal ?? widget.vm.parcel.areaRai;
     return (years: years, opts: opts, meta: meta, rai: rai);
   }
 
@@ -79,15 +77,12 @@ class _ParcelConfirmViewState extends State<ParcelConfirmView> {
     widget.vm.parcelConfirm().then((r) {
       if (r == null || !mounted) return;
       setState(() {
-        _targetYear = '${r['targetYear'] ?? ''}'.isEmpty
-            ? null
-            : '${r['targetYear']}';
-        _status = '${r['status'] ?? ''}'.isEmpty ? null : '${r['status']}';
-        _noteCtrl.text = '${r['note'] ?? ''}';
-        final recPhotos = r['photos'];
-        for (final p in recPhotos is List ? recPhotos : const []) {
+        _targetYear = r.targetYear;
+        _status = r.status;
+        _noteCtrl.text = r.note ?? '';
+        for (final p in r.photos) {
           if (_photos.length >= _maxPhotos) break;
-          _photos.add('$p');
+          _photos.add(p);
         }
         // baseline หลังเติมค่าเดิม — เทียบตอนกดย้อน
         _baseline = _formSig();
@@ -182,7 +177,14 @@ class _ParcelConfirmViewState extends State<ParcelConfirmView> {
         Navigator.of(context).pop('บันทึกยืนยันแปลงข้ามปีแล้ว');
       }
     } catch (e) {
-      if (mounted) _toast('$e'.replaceFirst('Exception: ', ''));
+      if (mounted) {
+        await showResultDialog(
+          context,
+          success: false,
+          title: 'บันทึกไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -297,11 +299,16 @@ class _ParcelConfirmViewState extends State<ParcelConfirmView> {
         appBar: brrAppBar('ยืนยันแปลงข้ามปี'),
         body:
             FutureBuilder<
-              ({List<String> years, FormOptions? opts, Map meta, double rai})
+              ({
+                List<String> years,
+                FormOptions? opts,
+                ParcelMeta meta,
+                double rai,
+              })
             >(
               future: _dataFut,
               builder: (context, snap) {
-                final meta = snap.data?.meta ?? const {};
+                final meta = snap.data?.meta ?? const ParcelMeta();
                 final rai = snap.data?.rai ?? p.areaRai;
                 final years = snap.data?.years ?? const <String>[];
                 final opts = snap.data?.opts;
@@ -323,11 +330,11 @@ class _ParcelConfirmViewState extends State<ParcelConfirmView> {
                         children: [
                           _infoRow(
                             'ปีการผลิต',
-                            '${meta['productionYear'] ?? p.productionYear ?? '—'}',
+                            meta.productionYear ?? p.productionYear ?? '—',
                           ),
                           _infoRow('หมายเลขแปลง', p.plotCode),
                           _infoRow('พื้นที่สำรวจ(ไร่)', rai.toStringAsFixed(2)),
-                          _infoRow('ประเภทอ้อย', '${meta['caneType'] ?? '—'}'),
+                          _infoRow('ประเภทอ้อย', meta.caneType ?? '—'),
                         ],
                       ),
                     ),
@@ -353,7 +360,11 @@ class _ParcelConfirmViewState extends State<ParcelConfirmView> {
                             _status,
                             'เลือก',
                             () => opts == null
-                                ? _toast('กำลังโหลดตัวเลือก')
+                                ? ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('กำลังโหลดตัวเลือก'),
+                                    ),
+                                  )
                                 : _pickStatus(opts),
                           ),
                         ],
@@ -485,8 +496,8 @@ class _ParcelConfirmViewState extends State<ParcelConfirmView> {
                                   children: [
                                     ClipRRect(
                                       borderRadius: BorderRadius.circular(10),
-                                      child: Image.file(
-                                        File(_photos[i]),
+                                      child: appFileImage(
+                                        _photos[i],
                                         width: 88,
                                         height: 88,
                                         cacheWidth: 176,

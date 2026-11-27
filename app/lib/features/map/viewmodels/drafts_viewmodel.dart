@@ -1,8 +1,8 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:provider/provider.dart';
 
 import 'package:brr/core/services/api_client.dart';
+import 'package:brr/features/auth/models/user_profile.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
 import 'package:brr/features/map/data/satellite_thumb_service.dart';
 import 'package:brr/features/map/models/parcel.dart';
@@ -21,11 +21,6 @@ class DraftsViewModel extends ChangeNotifier {
 
   /// สร้างจาก session api — view ส่งแค่นี้ ไม่ต้องเห็น ParcelService
   DraftsViewModel.forApi(ApiClient? api) : this(ParcelService(api));
-
-  /// หยิบ ApiClient จาก Provider ที่ root — view ไม่ต้องถือ
-  /// type ของชั้น data ส่งต่อเอง (MVVM)
-  factory DraftsViewModel.forContext(BuildContext context) =>
-      DraftsViewModel.forApi(context.read<ApiClient>());
 
   final ParcelService _service;
 
@@ -154,12 +149,8 @@ class DraftsViewModel extends ChangeNotifier {
           ownership: _s(p, 'ownership'),
           terrain: _s(p, 'terrain'),
           hasLoss: _s(p, 'hasLoss'),
-          lossRai: '${p.meta?['lossRai'] ?? ''}'.isEmpty
-              ? null
-              : '${p.meta?['lossRai']}',
-          targetYield: '${p.meta?['targetYield'] ?? ''}'.isEmpty
-              ? null
-              : '${p.meta?['targetYield']}',
+          lossRai: p.meta?.lossRai,
+          targetYield: p.meta?.targetYield,
           note: _s(p, 'note'),
           photos: _photosOf(p),
           points: points,
@@ -234,11 +225,11 @@ class DraftsViewModel extends ChangeNotifier {
     return Map<String, Object?>.from(raw);
   }
 
-  /// meta['photos'] จาก backend/เครื่องอาจไม่ใช่ List เสมอ
+  /// meta.photos จาก backend/เครื่องอาจไม่ใช่ List เสมอ
   /// (field ผิดชนิด) — cast ดิบจะพังทั้งหน้ารายการ
   static List<String> _photosOf(Parcel p) {
-    final raw = p.meta?['photos'];
-    return raw is List ? [for (final x in raw) '$x'] : const [];
+    final raw = p.meta?.photos;
+    return raw == null ? const [] : [for (final x in raw) '$x'];
   }
 
   /// สร้าง parcel ผ่าน callback → สำเร็จแล้วจัดการร่างต้นทาง
@@ -292,14 +283,11 @@ class DraftsViewModel extends ChangeNotifier {
     }
   }
 
-  static String? _s(Parcel p, String k) {
-    final v = '${p.meta?[k] ?? ''}';
-    return v.isEmpty ? null : v;
-  }
+  static String? _s(Parcel p, String k) => p.meta?.str(k);
 
   /// VM ของ flow ข้อมูลแปลง — view ใช้เปิด info sheet/หน้ารายละเอียด
   /// โดยไม่แตะ ParcelService ตรงๆ (draft → detail resolve null);
-  /// รับ context ให้ VM ปลายทางอ่าน session user เอง
-  ParcelDetailViewModel detailVmFor(BuildContext context, Parcel p) =>
-      ParcelDetailViewModel.forContext(context, parcel: p, service: _service);
+  /// รับ session user จาก caller
+  ParcelDetailViewModel detailVmFor(UserProfile? user, Parcel p) =>
+      ParcelDetailViewModel(parcel: p, service: _service, user: user);
 }

@@ -20,7 +20,7 @@
       "redirectUris": [
         "com.brr.brr://oauthredirect"
       ],
-      "webOrigins": [],
+      "webOrigins": ["*"],
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "com.brr.brr://oauthredirect"

@@ -1,20 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
+import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:provider/provider.dart';
 
+import 'package:brr/app_di.dart';
+import 'package:brr/core/services/app_route_observer.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/utils/fuzzy_search.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/core/widgets/skeleton.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
 import 'package:brr/features/map/models/sat_thumb.dart';
-import 'package:brr/features/map/viewmodels/map_viewmodel.dart';
 import 'package:brr/features/map/widgets/map_widgets.dart';
 import 'package:brr/features/map/widgets/parcel_outline.dart';
 import 'package:brr/features/map/widgets/satellite_thumb.dart';
+import 'package:brr/features/map/viewmodels/plot_download_viewmodel.dart';
 import 'package:brr/features/map/views/map_view.dart';
+import 'package:brr/features/map/views/plot_download_view.dart';
+import 'package:brr/features/map/views/web_map_kick_stub.dart'
+    if (dart.library.js_interop) 'package:brr/features/map/views/web_map_kick_web.dart';
 import 'package:brr/features/plot_activities/models/plot_list_item.dart';
 import 'package:brr/features/plot_activities/viewmodels/plot_activities_viewmodel.dart';
 
@@ -25,8 +33,8 @@ class PlotActivitiesView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ChangeNotifierProvider(
-    // VM หยิบ ApiClient จาก Provider root เอง (forContext)
-    create: (ctx) => PlotActivitiesViewModel.forContext(ctx),
+    // DI ผ่าน app_di — VM ไม่เห็น BuildContext
+    create: createPlotActivitiesViewModel,
     child: const _Body(),
   );
 }
@@ -38,7 +46,7 @@ class _Body extends StatefulWidget {
   State<_Body> createState() => _BodyState();
 }
 
-class _BodyState extends State<_Body> {
+class _BodyState extends State<_Body> with RouteAware {
   GoogleMapController? _mapCtrl;
   final _listCtrl = ScrollController();
   final _searchCtrl = TextEditingController();
@@ -46,6 +54,31 @@ class _BodyState extends State<_Body> {
   String? _lastFocusedId;
   MapType _mapType = MapType.satellite;
   bool _locating = false;
+  bool _downloading = false;
+
+  /// ปุ่มข้างฟิลเตอร์ — push หน้าดาวน์โหลดข้อมูลแปลงเดิม
+  /// (เลือกปีก่อนโหลด); โหลดเสร็จ pop กลับมา → รีเฟรชรายการ
+  /// + จุดเสี่ยง แล้วแจ้งผลด้วย dialog กลางจอ
+  Future<void> _openDownload(PlotActivitiesViewModel vm) async {
+    final dvm = vm.createDownloadVm();
+    final result = await Navigator.of(context).push<PlotDownloadResult>(
+      MaterialPageRoute(builder: (_) => PlotDownloadView(viewModel: dvm)),
+    );
+    dvm.dispose();
+    if (result == null || !mounted) return;
+    setState(() => _downloading = true);
+    final err = await vm.downloadFresh();
+    if (!mounted) return;
+    setState(() => _downloading = false);
+    await showActionResult(
+      context,
+      err: err,
+      okMsg: 'ดาวน์โหลดสำเร็จ',
+      okDetail: 'ข้อมูลแปลงและจุดเสี่ยงเป็นของใหม่แล้ว',
+      failTitle: 'ดาวน์โหลดไม่สำเร็จ',
+    );
+  }
+
   CameraPosition _miniCam = const CameraPosition(
     target: LatLng(15.2, 103.1),
     zoom: 10,
@@ -188,8 +221,34 @@ class _BodyState extends State<_Body> {
     });
   }
 
+  /// Route khác (sheet/dialog/trang push) đangทับ mini-map — cắt
+  /// pointer-events của platform view để DOM event khôngทะลุ xuống
+  /// map div (web: kéo sheet thì bản đồ trượt theo).
+  bool _routeCovered = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) appRouteObserver.subscribe(this, route);
+  }
+
+  @override
+  void didPushNext() {
+    _routeCovered = true;
+    setMapPointerEvents(false);
+  }
+
+  @override
+  void didPopNext() {
+    _routeCovered = false;
+    setMapPointerEvents(true);
+  }
+
   @override
   void dispose() {
+    appRouteObserver.unsubscribe(this);
+    if (_routeCovered) setMapPointerEvents(true);
     _listCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
@@ -263,7 +322,7 @@ class _BodyState extends State<_Body> {
         builder: (_) => MapView(
           parcelBrowser: true,
           autoPromptDownload: false,
-          createViewModel: () => MapViewModel.forContext(
+          createViewModel: () => createMapViewModel(
             context,
             canDrawManually: false,
             yearAllowlist: vm.years.isEmpty ? null : {...vm.years},
@@ -287,7 +346,7 @@ class _BodyState extends State<_Body> {
       centerOverride: item.centerLat != null && item.centerLng != null
           ? ll.LatLng(item.centerLat!, item.centerLng!)
           : null,
-      meta: {
+      meta: ParcelMeta({
         if (item.sequenceNo != null) 'sequenceNo': item.sequenceNo,
         if (item.rootNo != null) 'rootNo': item.rootNo,
         if (item.village != null) 'village': item.village,
@@ -298,7 +357,7 @@ class _BodyState extends State<_Body> {
         if (item.caneVariety != null) 'caneVariety': item.caneVariety,
         if (item.caneGroup != null) 'caneGroup': item.caneGroup,
         if (item.zone != null) 'zone': item.zone,
-      },
+      }),
     );
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -306,7 +365,7 @@ class _BodyState extends State<_Body> {
           parcelBrowser: true,
           autoPromptDownload: false,
           focusParcel: parcel,
-          createViewModel: () => MapViewModel.forContext(
+          createViewModel: () => createMapViewModel(
             context,
             canDrawManually: false,
             initialParcels: [parcel],
@@ -356,7 +415,13 @@ class _BodyState extends State<_Body> {
                         planted.clear();
                         groupKinds.clear();
                       }),
-                      child: const Text('ล้างทั้งหมด'),
+                      child: const Text(
+                        'ล้างทั้งหมด',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -424,7 +489,10 @@ class _BodyState extends State<_Body> {
                     backgroundColor: AppColors.green,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
-                  child: const Text('ใช้ตัวกรอง'),
+                  child: const Text(
+                    'ใช้ตัวกรอง',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
                 ),
               ],
             ),
@@ -730,9 +798,12 @@ class _BodyState extends State<_Body> {
                                 : const Color(0x22FFFFFF),
                           ),
                     },
-                    // เลื่อนดู + ซูม + หมุนได้ตามปกติ
+                    // เลื่อนดู + ซูม + หมุนได้ตามปกติ — บน web wheel
+                    // ไม่ซูม (cooperative) ต้อง Ctrl+wheel กัน scroll
+                    // หน้า list แล้วแผนที่โดนซูมตาม
                     scrollGesturesEnabled: true,
                     zoomGesturesEnabled: true,
+                    webGestureHandling: WebGestureHandling.cooperative,
                     rotateGesturesEnabled: true,
                     tiltGesturesEnabled: false,
                     myLocationButtonEnabled: false,
@@ -743,6 +814,9 @@ class _BodyState extends State<_Body> {
                       _mapCtrl = c;
                       _fittedItems = null;
                       _maybeFit(vm);
+                      // remount khi đang bị route khácทับ — element mới
+                      // mặc định pointer-events:auto, phải chặn lại
+                      if (_routeCovered) setMapPointerEvents(false);
                     },
                     onCameraMove: (pos) {
                       // rebuild เฉพาะตอนหมุน — เข็มทิศต้องขึ้น/หมุนตาม
@@ -753,18 +827,23 @@ class _BodyState extends State<_Body> {
                     },
                   ),
                   // ปุ่ม back ลอยมุมซ้ายบน — แทน AppBar เดิม
+                  // PointerInterceptor กัน tap ทะลุลงแผนที่บน web
                   Positioned(
                     top: topPad + 12,
                     left: 16,
-                    child: GestureDetector(
-                      onTap: () => Navigator.of(context).pop(),
-                      child: const MapButton(
-                        icon: Iconsax.arrow_left,
-                        loading: false,
+                    child: PointerInterceptor(
+                      child: GestureDetector(
+                        onTap: () => Navigator.of(context).pop(),
+                        child: const MapButton(
+                          icon: Iconsax.arrow_left,
+                          loading: false,
+                        ),
                       ),
                     ),
                   ),
                   // controls ขวาบน — เข็มทิศ / ประเภทแผนที่ / ซูม +-
+                  // PointerInterceptor ครอบทีละปุ่ม — ช่องว่างระหว่าง
+                  // ปุ่มยังกดแผนที่ได้ ไม่กลายเป็น dead zone
                   Positioned(
                     top: topPad + 12,
                     right: 16,
@@ -772,44 +851,54 @@ class _BodyState extends State<_Body> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (_miniCam.bearing.abs() > 0.5)
-                          GestureDetector(
-                            onTap: _resetNorth,
-                            child: CompassButton(bearing: _miniCam.bearing),
+                          PointerInterceptor(
+                            child: GestureDetector(
+                              onTap: _resetNorth,
+                              child: CompassButton(bearing: _miniCam.bearing),
+                            ),
                           ),
                         if (_miniCam.bearing.abs() > 0.5)
                           const SizedBox(height: 10),
                         // โฟกัสตำแหน่งผู้ใช้ — เหนือปุ่มประเภทแผนที่
-                        GestureDetector(
-                          onTap: () => _locateMe(vm),
-                          child: MapButton(
-                            icon: Iconsax.gps,
-                            loading: _locating,
+                        PointerInterceptor(
+                          child: GestureDetector(
+                            onTap: () => _locateMe(vm),
+                            child: MapButton(
+                              icon: Iconsax.gps,
+                              loading: _locating,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 10),
-                        GestureDetector(
-                          onTap: _pickMapType,
-                          child: const MapButton(
-                            icon: Iconsax.layer,
-                            loading: false,
+                        PointerInterceptor(
+                          child: GestureDetector(
+                            onTap: _pickMapType,
+                            child: const MapButton(
+                              icon: Iconsax.layer,
+                              loading: false,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 10),
-                        GestureDetector(
-                          onTap: () =>
-                              _mapCtrl?.animateCamera(CameraUpdate.zoomIn()),
-                          child: const MapButton(
-                            icon: Iconsax.add,
-                            loading: false,
+                        PointerInterceptor(
+                          child: GestureDetector(
+                            onTap: () =>
+                                _mapCtrl?.animateCamera(CameraUpdate.zoomIn()),
+                            child: const MapButton(
+                              icon: Iconsax.add,
+                              loading: false,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 10),
-                        GestureDetector(
-                          onTap: () =>
-                              _mapCtrl?.animateCamera(CameraUpdate.zoomOut()),
-                          child: const MapButton(
-                            icon: Iconsax.minus,
-                            loading: false,
+                        PointerInterceptor(
+                          child: GestureDetector(
+                            onTap: () =>
+                                _mapCtrl?.animateCamera(CameraUpdate.zoomOut()),
+                            child: const MapButton(
+                              icon: Iconsax.minus,
+                              loading: false,
+                            ),
                           ),
                         ),
                       ],
@@ -882,6 +971,36 @@ class _BodyState extends State<_Body> {
                           ),
                         ),
                       ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  // ดาวน์โหลดข้อมูลแปลง+จุดเสี่ยงใหม่ — กรอบเขียว
+                  // ชุดเดียวกับปุ่มฟิลเตอร์
+                  SizedBox(
+                    height: 46,
+                    width: 46,
+                    child: ElevatedButton(
+                      onPressed: _downloading ? null : () => _openDownload(vm),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFE8E8E8),
+                        elevation: 2,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: EdgeInsets.zero,
+                      ),
+                      child: _downloading
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Image.asset(
+                              'assets/icons/download_3580085.png',
+                              width: 30,
+                              height: 30,
+                              fit: BoxFit.contain,
+                            ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -1026,17 +1145,17 @@ class _FilterButton extends StatelessWidget {
       SizedBox(
         height: 46,
         width: 46,
-        child: OutlinedButton(
+        child: ElevatedButton(
           onPressed: onPressed,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.green,
-            side: const BorderSide(color: AppColors.green, width: 1.5),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFFE8E8E8),
+            elevation: 2,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
             ),
             padding: EdgeInsets.zero,
           ),
-          child: const Icon(Iconsax.setting_4, size: 20),
+          child: const Icon(Iconsax.setting_4, size: 28, color: Colors.black87),
         ),
       ),
       if (count > 0)
@@ -1268,9 +1387,7 @@ class _SelectButton extends StatelessWidget {
       onPressed: onPressed,
       style: FilledButton.styleFrom(
         backgroundColor: AppColors.green,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
       ),
