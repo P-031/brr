@@ -106,6 +106,8 @@ extension _MapInteractions on _MapBodyState {
     // tap ทะลุจากปุ่มลอยบน web — เพิ่งมี pointer ลงบน widget
     // ลอยไม่ถึงครึ่งวินาที ถือว่าไม่ใช่เจตนาแตะแผนที่
     if (_uiTapRecent()) return;
+    // แตะแผนที่ = ออกจากช่องค้นหา — ปิดคีย์บอร์ด + ซ่อน dropdown
+    _searchFocus.unfocus();
     if (vm.walking) return;
     final point = ll.LatLng(p.latitude, p.longitude);
     final i = _movingIndex;
@@ -159,6 +161,37 @@ extension _MapInteractions on _MapBodyState {
   /// permission is unavailable, fit the camera around the parcels.
   /// ผู้ใช้ลากกล้องเองแล้วห้าม fit ทับ (กล้องวาปกลางลาก)
   Future<void> _initialLocate(MapViewModel vm) async {
+    // มีกล้องที่จำไว้จากรอบก่อน → กลับจุดเดิมแทน auto-locate;
+    // ยังยิง locate เงียบเพื่อขอสิทธิ์/เปิดจุดตำแหน่งตัวเองให้
+    // ปุ่ม GPS ใช้ได้เหมือนเดิม (ไม่แย่งกล้องเพราะไม่ animate)
+    final saved = _savedCamera;
+    if (saved != null) {
+      _didFitCamera = true;
+      unawaited(
+        vm.locate().then((pos) {
+          if (pos != null && mounted) {
+            _set(() => _locationGranted = true);
+          }
+        }),
+      );
+      _syncViewBox(
+        vm,
+        saved.lng,
+        saved.lat,
+        360 / math.pow(2.0, saved.zoom),
+      );
+      // initialCameraPosition ตั้งจุดเดิมไว้แล้ว — animate เบาๆ
+      // กันเคส mount ก่อนโหลด saved ทัน (กล้องอยู่จุด fallback)
+      await _animate(
+        CameraUpdate.newCameraPosition(
+          CameraPosition(
+            target: LatLng(saved.lat, saved.lng),
+            zoom: saved.zoom,
+          ),
+        ),
+      );
+      return;
+    }
     if (!await _locate(vm, auto: true) && !_userMovedCamera) {
       _fitParcels(vm);
     }
@@ -389,12 +422,38 @@ extension _MapInteractions on _MapBodyState {
     unawaited(vm.loadViewport(cx - pad, cy - pad, cx + pad, cy + pad));
   }
 
-  /// กดค้นบนช่องค้นหา — เป็นพิกัด → บินไปจุดนั้น; ไม่ใช่ → zoom
-  /// ไปครอบผลลัพธ์ที่กรองอยู่ (เช่นเจอแปลงเดียว = ซูมไปแปลงนั้นเลย)
+  /// กดค้นบนช่องค้นหา — เป็นพิกัด → บินไปจุดนั้น; ไม่ใช่ → ถาม
+  /// backend ทั้งฐานข้อมูลก่อน (แปลงนอก viewport/ยังไม่ดาวน์โหลด
+  /// ก็เจอ) แล้ว zoom ไปครอบผลลัพธ์; ออฟไลน์/ไม่เจอ fallback
+  /// fit ของที่กรองอยู่ในเครื่องเหมือนเดิม
   void _fitRenderable(MapViewModel vm) {
+    // กดค้น = เสร็จกับช่องค้นหา — ปิดคีย์บอร์ด + ซ่อน dropdown
+    FocusScope.of(context).unfocus();
     vm.recordSearch(vm.searchQuery);
     if (vm.coordQuery != null) {
       _goToCoord(vm);
+      return;
+    }
+    unawaited(_fitSearchResults(vm));
+  }
+
+  Future<void> _fitSearchResults(MapViewModel vm) async {
+    final remote = await vm.searchRemote();
+    if (!mounted) return;
+    if (remote.isNotEmpty) {
+      // รวมจุดกลางแปลงด้วย — แปลงที่ยังไม่มี boundary ก็ fit ได้
+      _fitPoints(vm, [
+        for (final p in remote) ...p.points,
+        for (final p in remote) p.center,
+      ]);
+      // เจอแปลงเดียวพอดี → เด้ง info sheet ให้เลย (flow เดียวกับ
+      // ค้นพิกัดที่ตกในแปลง) — delay ให้พ้นหน้าต่าง _uiTapRecent
+      if (remote.length == 1 && widget.parcelBrowser) {
+        final hit = remote.first;
+        Future.delayed(const Duration(milliseconds: 450), () {
+          if (mounted) _showParcelInfo(hit, vm);
+        });
+      }
       return;
     }
     _fitPoints(vm, [for (final p in vm.renderableParcels) ...p.points]);

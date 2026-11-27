@@ -19,6 +19,7 @@ import 'package:brr/features/map/models/saved_records.dart';
 import 'package:brr/features/parcel_status/models/plot_request.dart';
 import 'package:brr/features/plot_activities/models/plot_list_item.dart';
 import 'package:brr/core/services/api_client.dart';
+import 'package:brr/core/utils/fuzzy_search.dart';
 import 'package:brr/core/utils/json_safe.dart';
 
 /// รหัสแปลงที่แอปเป็นคนตั้ง — ส่งซ้ำรหัสเดิมจะไม่สร้างแปลงใบที่สอง
@@ -127,6 +128,13 @@ class ParcelService {
   Future<List<String>> loadSearchHistory() => _local.loadSearchHistory();
   Future<void> pushSearchHistory(String q) => _local.pushSearchHistory(q);
   Future<void> removeSearchHistory(String q) => _local.removeSearchHistory(q);
+
+  /// กล้องแผนที่ล่าสุด — view จำตำแหน่งไว้ตอนเลื่อนเสร็จ/ปิดหน้า
+  /// เปิดรอบหน้ากลับมาจุดเดิมแทน auto-locate ใหม่ทุกครั้ง
+  Future<({double lat, double lng, double zoom})?> loadLastCamera() =>
+      _local.loadLastCamera();
+  Future<void> saveLastCamera(double lat, double lng, double zoom) =>
+      _local.saveLastCamera(lat, lng, zoom);
 
   /// บันทึกกิจกรรมลงเครื่อง — `detailPending` = บันทึกเฉพาะรูปไว้ก่อน
   /// รอกรอกรายละเอียด ("นำส่งกิจกรรมในเครื่อง" จะหยิบ list นี้ต่อ)
@@ -848,6 +856,72 @@ class ParcelService {
     return _parsePlotPage(j);
   }
 
+  /// ค้นแปลงทั้งฐานข้อมูลจากช่องค้นหาแผนที่ — `GET /plots?search=`
+  /// ครอบชื่อ/เลขแปลง/รูท/รหัส/ชื่อชาวไร่ (ilike ฝั่ง server) —
+  /// เจอแปลงที่ยังไม่โหลดเข้า viewport; ออฟไลน์ throw ให้ caller
+  /// fallback ค้นในเครื่อง
+  ///
+  /// server เทียบ ilike ตรงเป๊ะรวมช่องว่าง — เลียน looseContains
+  /// ฝั่ง client: ยิงทั้งคำตัดช่องว่าง ("ดาว ดาว"→"ดาวดาว") +
+  /// ทีละคำพร้อมกันแล้วเอาตัวที่เจอทุกคำ (หลายคำคนละช่องก็เจอ)
+  Future<List<Parcel>> searchParcels(String q) async {
+    final t = q.trim();
+    if (t.isEmpty) return const [];
+    if (ApiConfig.enabled && _api != null) {
+      final compact = t.replaceAll(RegExp(r'\s+'), '');
+      final tokens =
+          t.split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toSet().toList();
+      final results = await Future.wait([
+        _searchPlotsOnce(compact),
+        if (tokens.length > 1)
+          for (final tok in tokens.take(4)) _searchPlotsOnce(tok),
+      ]);
+      final out = <Parcel>[...results.first];
+      if (tokens.length > 1) {
+        final seen = {for (final p in out) p.id};
+        var inter = results[1];
+        for (final r in results.skip(2)) {
+          final ids = {for (final p in r) p.id};
+          inter = [for (final p in inter) if (ids.contains(p.id)) p];
+        }
+        for (final p in inter) {
+          if (seen.add(p.id)) out.add(p);
+        }
+      }
+      return out;
+    }
+    // Mock — ค้นในชุดปลอมด้วยเกณฑ์ช่องเดียวกัน + ทนช่องว่าง
+    // เหมือน _matchesSearch ของ VM (helper looseContains ตัวเดียวกัน)
+    return [
+      for (final p in _mockParcels)
+        if (looseContains(
+          '${p.name} ${p.owner ?? ''} ${p.meta?.farmerName ?? ''} '
+          '${p.meta?.farmerId ?? ''} ${p.meta?.rootNo ?? ''}',
+          t,
+        ))
+          p,
+    ];
+  }
+
+  /// ยิง `/plots?search=` ครั้งเดียวต่อ 1 คำค้น — แยกออกมาให้
+  /// searchParcels ยิงหลายรูปแบบคำ (ตัดช่องว่าง/ทีละคำ) พร้อมกันได้
+  Future<List<Parcel>> _searchPlotsOnce(String q) async {
+    final res = await _api!.get(
+      '${ApiEndpoints.plots}?limit=30&search=${Uri.encodeQueryComponent(q)}',
+    );
+    if (res.statusCode != 200) {
+      throw Exception('ค้นหาแปลงไม่สำเร็จ (${res.statusCode})');
+    }
+    final j = jsonDecode(res.body) as Map<String, dynamic>;
+    final out = <Parcel>[];
+    for (final x in j['items'] is List ? j['items'] as List : const []) {
+      try {
+        out.add(Parcel.fromJson(x as Map<String, dynamic>));
+      } catch (_) {}
+    }
+    return out;
+  }
+
   /// parse body /plots เดียวกัน — ใช้ทั้ง fetch สดและ disk cache
   /// item เสียตัวเดียวข้ามไป — ไม่ให้ล้มทั้งเพจ
   static PlotPage _parsePlotPage(Map<String, dynamic> j) {
@@ -909,6 +983,13 @@ class ParcelService {
       return null;
     }
   }
+
+  /// เวลาที่เคย fetch detail แปลงนี้ล่าสุด — ป้าย "อัปเดตล่าสุด"
+  Future<DateTime?> cachedPlotDetailAt(String id) =>
+      _local.readPlotDetailAt(id);
+
+  /// เวลาที่เขียน cache list หน้ากิจกรรมล่าสุด — ป้าย "อัปเดตล่าสุด"
+  Future<DateTime?> plotsListCacheTime() => _local.plotsListCacheTime();
 
   /// ร่างเก่าอาจเซฟปีเป็นเลขล้วน ("2568") — normalize เป็น
   /// "2568/69" ให้ตรง options ฝั่ง backend ก่อนส่ง/เก็บ

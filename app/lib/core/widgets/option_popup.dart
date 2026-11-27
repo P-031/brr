@@ -26,9 +26,7 @@ Future<int?> showOptionPopup(
         // ตรงก่อน — ไม่เจอค่อยหาคำใกล้เคียง (fuzzySearch)
         final direct = [
           for (var i = 0; i < labels.length; i++)
-            if (query.isNotEmpty &&
-                labels[i].toLowerCase().contains(query.toLowerCase()))
-              i,
+            if (query.isNotEmpty && looseContains(labels[i], query)) i,
         ];
         final filtered = fuzzySearch(
           List<int>.generate(labels.length, (i) => i),

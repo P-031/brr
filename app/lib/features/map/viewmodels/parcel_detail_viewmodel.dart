@@ -63,6 +63,11 @@ class ParcelDetailViewModel extends ChangeNotifier {
   /// แถบ "กำลังโหลด" ค้าง) แล้ว fetch สดเบื้องหลัง — ได้ของใหม่แล้ว
   /// เปลี่ยน _detail + notify ให้ FutureBuilder rebuild เอง
   /// (เขียน disk cache อยู่ใน service ตอน fetch สำเร็จ)
+  /// เวลาของ detail ที่กำลังแสดง — ของ cache = เวลาที่เคย fetch,
+  /// ของสด = เวลา fetch สำเร็จ; ป้าย "ข้อมูลล่าสุด" หน้ารายละเอียด
+  DateTime? _dataAsOf;
+  DateTime? get dataAsOf => _dataAsOf;
+
   Future<PlotDetail?> _swrDetail() {
     final fresh = _service.fetchParcelDetail(parcel.id);
     unawaited(
@@ -70,14 +75,26 @@ class ParcelDetailViewModel extends ChangeNotifier {
           .then((d) {
             if (d != null) {
               _detail = Future<PlotDetail?>.value(d);
+              _dataAsOf = DateTime.now();
               _safeNotify();
             }
           })
           .catchError((_) {}),
     );
-    return _service
-        .loadCachedPlotDetail(parcel.id)
-        .then((cached) => cached ?? fresh);
+    return _service.loadCachedPlotDetail(parcel.id).then((cached) {
+      if (cached != null) {
+        // เสิร์ฟของ cache — ป้ายเวลาตาม entry ที่เขียนไว้; ??= กัน
+        // fetch สดที่มาถึงก่อนโดนทับด้วยเวลาเก่า
+        unawaited(
+          _service.cachedPlotDetailAt(parcel.id).then((at) {
+            _dataAsOf ??= at;
+            _safeNotify();
+          }),
+        );
+        return Future<PlotDetail?>.value(cached);
+      }
+      return fresh;
+    });
   }
 
   /// ตัวเลือกฟอร์มจาก `GET /meta/options` — โหลดใหม่ทุกครั้งที่หน้า

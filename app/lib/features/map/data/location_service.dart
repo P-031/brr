@@ -34,7 +34,16 @@ class LocationService {
   /// รอ fix ใหม่แต่จำกัด 10 วิ — เครื่องไม่มี fix เดิมจะได้
   /// fallback เร็วแทนที่จะรอค้าง
   Future<LatLng?> currentPosition() async {
-    if (!await ensurePermission()) return null;
+    try {
+      // หุ้ม timeout — บน web requestPermission คือ popup ของ
+      // browser: ถ้า user ไม่ตอบ future จะค้างตลอดและ _locating
+      // หมุนไม่หยุด; ครบเวลา = ถือว่าไม่ได้สิทธิ์ กด GPS ใหม่ได้
+      if (!await ensurePermission().timeout(const Duration(seconds: 8))) {
+        return null;
+      }
+    } catch (_) {
+      return null;
+    }
     // lastKnown ใช้ได้เฉพาะที่สด (<60 วิ) — fix เก่าจากที่อื่น
     // จะพาแผนที่วาร์ปไปจุดผิด; web ไม่รองรับ getLastKnownPosition
     // (geolocator_web throw UnsupportedError) ข้ามไป fix ใหม่เลย

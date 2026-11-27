@@ -46,7 +46,15 @@ extension _MapViewSections on _MapBodyState {
     left: 16,
     child: _guardTap(
       GestureDetector(
-        onTap: () => Navigator.of(context).pop(),
+        // กำลังค้นหาอยู่ → back ครั้งแรกออกจากช่องค้นหาก่อน
+        // (ปิดคีย์บอร์ด+dropdown) กดอีกทีค่อยออกจากหน้า
+        onTap: () {
+          if (_searchFocus.hasFocus) {
+            _searchFocus.unfocus();
+          } else {
+            Navigator.of(context).pop();
+          }
+        },
         child: const MapButton(icon: Iconsax.arrow_left, loading: false),
       ),
     ),
@@ -101,6 +109,12 @@ extension _MapViewSections on _MapBodyState {
                       },
                       // กดค้น = zoom ไปกรอบผลลัพธ์
                       onSubmitted: (_) => _fitRenderable(vm),
+                      // web/desktop: default onTapOutside จะ unfocus
+                      // ทันทีที่คลิกนอกช่อง — คลิกรายการแนะนำก็นับเป็น
+                      // "นอก" → dropdown (ผูก hasFocus) หุบก่อนคลิก
+                      // ถึง เลยเลือกไม่ได้ — ปิดไว้ unfocus คุมเองอยู่
+                      // แล้ว (แตะ/ลากแผนที่, กดค้น, back, เลือกรายการ)
+                      onTapOutside: (_) {},
                       textInputAction: TextInputAction.search,
                       decoration: const InputDecoration(
                         hintText: 'ค้นหาแปลง / ชาวไร่ / รูท',
@@ -116,11 +130,15 @@ extension _MapViewSections on _MapBodyState {
                       ),
                     ),
                   ),
-                  if (vm.searchQuery.isNotEmpty)
+                  // × โผล่ตอนมีข้อความหรือโฟกัสอยู่ — กดแล้วล้าง
+                  // + หุบคีย์บอร์ดกลับปกติ (ช่องว่างแต่คีย์บอร์ด
+                  // เด้งก็กดหุบได้เหมือนช่องค้นหน้ากิจกรรมแปลง)
+                  if (vm.searchQuery.isNotEmpty || _searchFocus.hasFocus)
                     GestureDetector(
                       onTap: () {
                         _searchCtrl.clear();
                         vm.setSearchQuery('');
+                        _searchFocus.unfocus();
                       },
                       behavior: HitTestBehavior.opaque,
                       child: const Padding(
@@ -257,6 +275,68 @@ extension _MapViewSections on _MapBodyState {
                       // พิมพ์เป็นพิกัด lat,lng — tile พิเศษบนสุดบินไป
                       // จุดนั้น (+ เด้งแปลงที่ครอบจุด ถ้ามี)
                       if (vm.coordQuery != null) _coordSuggestion(vm),
+                      // กำลังถาม backend — ผู้ใช้รู้ว่ายังค้นต่อ
+                      // แม้ของในเครื่องไม่เจอเลย
+                      if (vm.remoteSearching)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.green,
+                                ),
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'กำลังค้นจากเซิร์ฟเวอร์…',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.black45,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      // ค้นเสร็จทั้งในเครื่อง+server แล้วไม่เจอ —
+                      // บอกชัดแทนหุบเงียบ เดิม dropdown หายเฉยๆ เหมือน
+                      // ไม่ได้ค้น ผู้ใช้พิมพ์ซ้ำไม่รู้ว่าไม่มีจริง
+                      if (vm.searchSuggestions.isEmpty &&
+                          vm.coordQuery == null &&
+                          !vm.remoteSearching)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 14,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Iconsax.search_status,
+                                size: 20,
+                                color: Colors.black38,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'ไม่พบแปลงที่ตรงกับ "${vm.searchQuery}"',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    color: Colors.black45,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       Flexible(
                         child: ListView.separated(
                           padding: EdgeInsets.zero,
@@ -264,21 +344,45 @@ extension _MapViewSections on _MapBodyState {
                           itemCount: vm.searchSuggestions.length,
                           separatorBuilder: (_, _) =>
                               const Divider(height: 1, color: Colors.black12),
-                          itemBuilder: (context, i) => InkWell(
-                            onTap: () {
-                              // เลือกแล้วใส่ชื่อแปลงลงช่องค้นหา
-                              // (กรอง polygon เหลือแปลงนี้) +
-                              // ปิดคีย์บอร์ด → dropdown ซ่อน +
-                              // zoom ไปแปลงที่เลือก
-                              final p = vm.searchSuggestions[i];
-                              _searchCtrl.text = p.name;
-                              _searchCtrl.selection = TextSelection.collapsed(
-                                offset: p.name.length,
+                          itemBuilder: (context, i) {
+                            // จับ parcel ตอน build — ดึง live ตอนกด
+                            // เสี่ยง index เพี้ยนถ้าผล remote มาแทรก
+                            // ระหว่าง render กับ tap
+                            final p = vm.searchSuggestions[i];
+                            return InkWell(
+                              onTap: () {
+                                // เลือกแล้วใส่ชื่อแปลงลงช่องค้นหา
+                                // (กรอง polygon เหลือแปลงนี้) +
+                                // ปิดคีย์บอร์ด → dropdown ซ่อน +
+                                // zoom ไปแปลงที่เลือก
+                              // ผลจาก backend อาจยังไม่อยู่ใน
+                              // _parcels — adopt ให้วาด/แตะได้ก่อน
+                              vm.adoptSearchResult(p);
+                              // ตั้ง .value ทั้งก้อน ล้าง composing
+                              // ของ IME — เซ็ต .text อย่างเดียวคีย์บอร์ด
+                              // ไทยจะส่งคำที่พิมพ์ค้างกลับมาทับตอนหลุด
+                              // โฟกัส ช่องกลับเป็น "ดาว" แทนชื่อที่เลือก
+                              _searchCtrl.value = TextEditingValue(
+                                text: p.name,
+                                selection: TextSelection.collapsed(
+                                  offset: p.name.length,
+                                ),
                               );
                               vm.setSearchQuery(p.name);
                               vm.recordSearch(p.name);
                               FocusScope.of(context).unfocus();
                               _fitPoints(vm, p.points);
+                              // เลือกแปลงเดียวเป๊ะ → เด้ง info sheet
+                              // เลย (flow เดียวกับกดพิกัด) — delay
+                              // พ้นหน้าต่าง _uiTapRecent
+                              if (widget.parcelBrowser) {
+                                Future.delayed(
+                                  const Duration(milliseconds: 450),
+                                  () {
+                                    if (mounted) _showParcelInfo(p, vm);
+                                  },
+                                );
+                              }
                             },
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
@@ -299,7 +403,7 @@ extension _MapViewSections on _MapBodyState {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          vm.searchSuggestions[i].name,
+                                          p.name,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
@@ -309,9 +413,7 @@ extension _MapViewSections on _MapBodyState {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          _suggestionSub(
-                                            vm.searchSuggestions[i],
-                                          ),
+                                          _suggestionSub(p),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
@@ -325,7 +427,8 @@ extension _MapViewSections on _MapBodyState {
                                 ],
                               ),
                             ),
-                          ),
+                            );
+                          },
                         ),
                       ),
                     ],
@@ -347,8 +450,12 @@ extension _MapViewSections on _MapBodyState {
       final q = vm.searchHistory[i];
       return InkWell(
         onTap: () {
-          _searchCtrl.text = q;
-          _searchCtrl.selection = TextSelection.collapsed(offset: q.length);
+          // .value ทั้งก้อน — เหตุผลเดียวกับ suggestion ข้างบน
+          // (IME ไทยทับคำที่เลือกตอนหลุดโฟกัส)
+          _searchCtrl.value = TextEditingValue(
+            text: q,
+            selection: TextSelection.collapsed(offset: q.length),
+          );
           vm.setSearchQuery(q);
         },
         child: Padding(
@@ -371,9 +478,9 @@ extension _MapViewSections on _MapBodyState {
                 child: const Padding(
                   padding: EdgeInsets.all(4),
                   child: Icon(
-                    Iconsax.close_circle,
-                    size: 20,
-                    color: Colors.black38,
+                    Icons.close,
+                    size: 22,
+                    color: Colors.black54,
                   ),
                 ),
               ),

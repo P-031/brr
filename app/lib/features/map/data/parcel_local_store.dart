@@ -122,6 +122,14 @@ class ParcelLocalStore {
   /// คิวต้องแชร์ทั้งแอปไม่งั้น serialize ไม่ได้ผล
   static Future<void> _writeQueue = Future.value();
 
+  /// @visibleForTesting — คิวเป็น static future ข้าม instance;
+  /// teardown ของ widget test เผา FakeAsync zone ทิ้งทำ callback
+  /// ปลดคิวของเทสก่อนค้างไม่ complete ลากเทสถัดไปรอไม่จบ —
+  /// setUp ของเทสเรียกรีเซ็ตเพื่อ isolate คิวต่อเทส
+  static void resetWriteQueueForTest() {
+    _writeQueue = Future.value();
+  }
+
   static Future<T> _serialized<T>(Future<T> Function() op) {
     final run = _writeQueue.then((_) => op());
     _writeQueue = run.then((_) {}, onError: (_) {});
@@ -209,6 +217,17 @@ class ParcelLocalStore {
     } catch (_) {}
   }
 
+  /// เวลาที่เขียน cache list ล่าสุด (mtime ไฟล์) — ป้าย "อัปเดต
+  /// ล่าสุด" ให้ผู้ใช้รู้ว่าข้อมูลที่เห็นเก่าแค่ไหน
+  Future<DateTime?> plotsListCacheTime() async {
+    try {
+      final f = await _plotsListFile();
+      return await f.exists() ? await f.lastModified() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ---- detail ต่อแปลง (SWR — เสิร์ฟของเก่าทันทีแล้ว fetch ทับ) ----
 
   /// ไฟล์เดียวเก็บ {plotId: {at, data}} — เขียนทุกครั้งที่
@@ -237,6 +256,15 @@ class ParcelLocalStore {
     if (e is! Map) return null;
     final data = e['data'];
     return data is Map ? Map<String, dynamic>.from(data) : null;
+  }
+
+  /// เวลาที่ fetch detail ของแปลงนี้ล่าสุด (`at` ใน entry) —
+  /// ป้าย "อัปเดตล่าสุด" หน้ารายละเอียด
+  Future<DateTime?> readPlotDetailAt(String id) async {
+    final e = (await _readPlotDetailMap())[id];
+    if (e is! Map) return null;
+    final at = e['at'];
+    return at is num ? DateTime.fromMillisecondsSinceEpoch(at.toInt()) : null;
   }
 
   Future<void> writePlotDetail(String id, Map<String, dynamic> data) =>
@@ -367,7 +395,7 @@ class ParcelLocalStore {
   // ---- ประวัติค้นหาแปลงบนแผนที่ ----
 
   static const _searchHistoryKey = 'search_history';
-  static const _searchHistoryMax = 8;
+  static const _searchHistoryMax = 5;
 
   /// คำค้นล่าสุดก่อน — prefs เสีย/ไม่เคยมี = list ว่าง (ไม่ throw)
   Future<List<String>> loadSearchHistory() async {
@@ -407,6 +435,41 @@ class ParcelLocalStore {
       ..remove(q);
     await prefs.setString(_k(_searchHistoryKey), jsonEncode(items));
   });
+
+  // ---- ตำแหน่งกล้องแผนที่ล่าสุด ----
+
+  static const _lastCameraKey = 'last_camera';
+
+  /// กล้องล่าสุดที่ผู้ใช้ดูอยู่ — null = ยังไม่เคยบันทึก/ข้อมูลเสีย
+  /// (clamp zoom กันค่าเพี้ยนจากเวอร์ชันเก่า/เขียนพัง)
+  Future<({double lat, double lng, double zoom})?> loadLastCamera() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_k(_lastCameraKey));
+    if (raw == null) return null;
+    try {
+      final d = jsonDecode(raw);
+      if (d is! Map) return null;
+      final lat = (d['lat'] as num?)?.toDouble();
+      final lng = (d['lng'] as num?)?.toDouble();
+      final zoom = (d['zoom'] as num?)?.toDouble();
+      if (lat == null || lng == null || zoom == null) return null;
+      if (lat.abs() > 90 || lng.abs() > 180) return null;
+      return (lat: lat, lng: lng, zoom: zoom.clamp(2.0, 21.0));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// จำกล้องล่าสุด (ยิงจาก onCameraIdle/dispose — gesture ละครั้ง
+  /// ไม่บ่อย) เปิดแผนที่รอบหน้ากลับมาจุดเดิมแทน auto-locate
+  Future<void> saveLastCamera(double lat, double lng, double zoom) =>
+      _serialized(() async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          _k(_lastCameraKey),
+          jsonEncode({'lat': lat, 'lng': lng, 'zoom': zoom}),
+        );
+      });
 
   // ---- ร่างแปลง ----
 
