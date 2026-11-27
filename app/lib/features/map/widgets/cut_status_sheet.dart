@@ -1,36 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 
+import 'package:brr/core/utils/thai_date.dart';
 import 'package:brr/core/theme/app_theme.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
+import 'package:brr/core/widgets/sheet_close_button.dart';
 import 'package:brr/core/widgets/digit_formatter.dart';
 import 'package:brr/core/widgets/thai_date_picker.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/saved_records.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
-
-/// สี badge ต่อรหัสสถานะ — เรื่องการแสดงผลอยู่ฝั่งแอป;
-/// code/ชื่อสถานะมาจาก backend (/meta/options → cutStatuses)
-/// code ที่ไม่รู้จักใช้สีเทา
-const _statusColors = {
-  'N': Color(0xFF757575),
-  'Y': Color(0xFFF57C00),
-  'F': Color(0xFF2E7D32),
-  'S': Color(0xFF1565C0),
-};
-
-const _months = [
-  'ม.ค.',
-  'ก.พ.',
-  'มี.ค.',
-  'เม.ย.',
-  'พ.ค.',
-  'มิ.ย.',
-  'ก.ค.',
-  'ส.ค.',
-  'ก.ย.',
-  'ต.ค.',
-  'พ.ย.',
-  'ธ.ค.',
-];
 
 /// Sheet "อัปเดตสถานะแปลงตัด" — เปิดจากการ์ดฟ้าใน info sheet:
 /// เลือกสถานะ + วันที่เริ่ม/เสร็จ + ตัน — เก็บลงเครื่องรอ endpoint
@@ -83,7 +62,7 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
     super.initState();
     // ประมาณตัน — prefill จาก targetYield ของแปลงถ้ามี
     _estimateCtrl = TextEditingController(
-      text: '${widget.vm.parcel.meta?['targetYield'] ?? ''}',
+      text: widget.vm.parcel.meta?.targetYield ?? '',
     );
     _load();
   }
@@ -92,7 +71,7 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
   /// — โหลดพังก็โชว์สถานะว่างแทนค้าง
   Future<void> _load() async {
     List<OptionItem> items = const [];
-    Map<String, dynamic>? saved;
+    CutStatusRecord? saved;
     try {
       items = (await widget.vm.loadOptions()).cutStatuses;
     } catch (_) {}
@@ -106,8 +85,8 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
       if (saved != null) {
         // จับคู่ด้วย code ก่อน ไม่เจอค่อยเทียบชื่อ — กัน backend
         // เปลี่ยน label แล้วค่าเก่าหลุด
-        final code = '${saved['statusCode'] ?? ''}';
-        final name = '${saved['status'] ?? ''}';
+        final code = saved.statusCode ?? '';
+        final name = saved.status ?? '';
         for (final it in _items) {
           if ((code.isNotEmpty && it.code == code) ||
               (name.isNotEmpty && it.name == name)) {
@@ -116,12 +95,12 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
             break;
           }
         }
-        _startDate = DateTime.tryParse('${saved['startDate']}');
-        _endDate = DateTime.tryParse('${saved['endDate']}');
-        final cut = '${saved['cutCaneTons'] ?? ''}';
-        if (cut.isNotEmpty) _cutCaneCtrl.text = cut;
-        final est = '${saved['estimateTons'] ?? ''}';
-        if (est.isNotEmpty && _estimateCtrl.text.isEmpty) {
+        _startDate = saved.startDate;
+        _endDate = saved.endDate;
+        final cut = saved.cutCaneTons;
+        if (cut != null) _cutCaneCtrl.text = cut;
+        final est = saved.estimateTons;
+        if (est != null && _estimateCtrl.text.isEmpty) {
           _estimateCtrl.text = est;
         }
       }
@@ -135,7 +114,7 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
     super.dispose();
   }
 
-  String _fmt(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year + 543}';
+  String _fmt(DateTime d) => formatThaiDate(d);
 
   String? _iso(DateTime? d) => d == null
       ? null
@@ -151,7 +130,7 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
       firstDate: DateTime(2000),
       lastDate: DateTime.now().add(const Duration(days: 365)),
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() => isStart ? _startDate = picked : _endDate = picked);
     }
   }
@@ -159,14 +138,31 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
   Future<void> _save() async {
     if (_saving) return;
     if (_status == null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('กรุณาเลือกสถานะแปลง')));
-      return;
+      // มีตัวเลือกจากระบบ → บังคับเลือกสถานะ; ไม่มีตัวเลือก →
+      // อนุญาตบันทึกถ้ากรอกข้อมูลอื่นไว้แล้ว (วันที่/ตัน)
+      final hasData =
+          _startDate != null ||
+          _endDate != null ||
+          _estimateCtrl.text.trim().isNotEmpty ||
+          (_cutCaneCtrl.text.trim().isNotEmpty &&
+              _cutCaneCtrl.text.trim() != '0');
+      if (_items.isNotEmpty || !hasData) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _items.isNotEmpty
+                  ? 'กรุณาเลือกสถานะแปลง'
+                  : 'กรุณากรอกข้อมูลอย่างน้อย 1 อย่าง',
+            ),
+          ),
+        );
+        return;
+      }
     }
     setState(() => _saving = true);
     try {
       await widget.vm.saveCutStatus(
-        status: _status!,
+        status: _status ?? '',
         statusCode: _statusCode,
         startDate: _iso(_startDate),
         endDate: _iso(_endDate),
@@ -180,18 +176,22 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        await showResultDialog(
+          context,
+          success: false,
+          title: 'บันทึกไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  /// แถวตัวเลือกสถานะ — วงกลม radio + badge รหัสสี + ชื่อ
+  /// แถวตัวเลือกสถานะ — ที่เลือกพื้นเขียวกรอบทองเหมือนปุ่มหน้า Home/
+  /// ปุ่ม MPI หน้ารายละเอียดกิจกรรม
   Widget _statusRow(int i) {
     final item = _items[i];
-    final color = _statusColors[item.code] ?? Colors.grey.shade600;
     final selected = _status == item.name;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
@@ -204,43 +204,22 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           decoration: BoxDecoration(
-            color: selected ? color.withValues(alpha: 0.08) : Colors.white,
+            color: selected ? AppColors.green : Colors.white,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: selected ? color : Colors.grey.shade300,
-              width: selected ? 1.5 : 1,
+              color: selected ? AppColors.gold : Colors.grey.shade300,
+              width: selected ? 2.5 : 1,
             ),
           ),
-          child: Row(
-            children: [
-              Icon(
-                selected ? Icons.radio_button_checked : Icons.radio_button_off,
-                size: 24,
-                color: selected ? AppColors.green : Colors.grey.shade400,
+          child: Center(
+            child: Text(
+              item.name,
+              style: TextStyle(
+                fontSize: 16.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                color: selected ? Colors.white : Colors.black87,
               ),
-              const SizedBox(width: 12),
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  item.code,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(item.name, style: const TextStyle(fontSize: 16.5)),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -341,11 +320,7 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
                   ],
                 ),
               ),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Iconsax.close_circle, size: 28),
-                color: Colors.black45,
-              ),
+              const SheetCloseButton(),
             ],
           ),
           const SizedBox(height: 18),
@@ -394,6 +369,7 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
                   children: [
                     _label('ประมาณตัน'),
                     TextField(
+                      textAlign: TextAlign.start,
                       controller: _estimateCtrl,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
@@ -404,6 +380,10 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
                         isDense: true,
                         filled: true,
                         fillColor: Colors.grey.shade100,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 13,
+                        ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Colors.grey.shade300),
@@ -444,6 +424,7 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
                       // รอข้อมูลหีบจาก backend — โชว์ค่าเริ่มต้น
                       child: const Text(
                         '0.00 (0.0%)',
+                        textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 16.5, color: Colors.black54),
                       ),
                     ),
@@ -455,6 +436,7 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
           const SizedBox(height: 16),
           _label('ตัดพันธุ์อ้อย (ตัน)'),
           TextField(
+            textAlign: TextAlign.start,
             controller: _cutCaneCtrl,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: const [DigitFormatter(decimal: true)],
@@ -512,7 +494,7 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
-                  onPressed: _saving || _items.isEmpty ? null : _save,
+                  onPressed: _saving ? null : _save,
                   icon: const Icon(Iconsax.save_2, size: 22),
                   label: Text(
                     _saving ? 'กำลังบันทึก…' : 'บันทึก',

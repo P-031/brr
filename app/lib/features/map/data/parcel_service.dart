@@ -1,19 +1,35 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:brr/core/config/api_config.dart';
 import 'package:brr/core/config/api_endpoints.dart';
+import 'package:brr/features/map/data/parcel_local_store.dart';
+import 'package:brr/features/map/models/activity_draft.dart';
+import 'package:brr/features/map/models/fert_round.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
+import 'package:brr/features/map/models/plot_detail.dart';
+import 'package:brr/features/map/models/saved_records.dart';
 import 'package:brr/features/parcel_status/models/plot_request.dart';
 import 'package:brr/features/plot_activities/models/plot_list_item.dart';
 import 'package:brr/core/services/api_client.dart';
+import 'package:brr/core/utils/json_safe.dart';
+
+/// รหัสแปลงที่แอปเป็นคนตั้ง — ส่งซ้ำรหัสเดิมจะไม่สร้างแปลงใบที่สอง
+String newPlotId() {
+  final random = Random.secure();
+  final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
 
 /// ข้อความ error จาก body ของ backend — ตอบเป็น
 /// `{error: "...", details: [{path, message}]}` (zod) หรือ
@@ -22,9 +38,11 @@ String _errorDetail(http.Response res) {
   try {
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final error = '${body['error'] ?? ''}';
+    final rawDetails = body['details'];
     final details = [
-      for (final d in body['details'] as List? ?? const [])
-        '${(d as Map<String, dynamic>)['path']}: ${d['message']}',
+      if (rawDetails is List)
+        for (final d in rawDetails)
+          if (d is Map) '${d['path']}: ${d['message']}',
     ];
     if (details.isNotEmpty) return '$error (${details.join(', ')})';
     if (error.isNotEmpty) return error;
@@ -32,7 +50,10 @@ String _errorDetail(http.Response res) {
   return 'HTTP ${res.statusCode}';
 }
 
-/// Data layer for land parcels.
+/// Data layer for land parcels — ชั้น network (backend API) ทั้งหมด
+/// Local persistence (ร่าง/กิจกรรม/จุดเสี่ยง/คิวออฟไลน์/รูปถ่าย) อยู่ใน
+/// [ParcelLocalStore] — service นี้ delegate API เดิมไปที่ store
+/// เพื่อให้ view/VM ไม่ต้องเปลี่ยน
 ///
 /// When [ApiConfig.enabled] is on, boundaries come from the backend
 /// (`GET /plots/map`, Bearer token via [ApiClient]).
@@ -41,72 +62,32 @@ class ParcelService {
   ParcelService([ApiClient? api]) : _api = api;
 
   final ApiClient? _api;
+  final ParcelLocalStore _local = ParcelLocalStore();
 
   /// Bounding box covering Thailand — the backend clips to the
   /// caller's own parcels anyway.
   /// กรอบดาวน์โหลดเต็ม (ทั้งประเทศ) — fetch ครบแล้วครอบคลุมทุก viewport
-  static const fullBox = 'west=97&south=5&east=106&north=21&limit=50000';
-
-  /// SharedPreferences key holding device-only draft parcels.
-  static const _draftsKey = 'draft_parcels';
+  // backend cap limit ที่ 2000/กรอบ (เคยรับ 50000 — เกินตอนนี้ 400);
+  // ถ้าแปลงรวมเกิน cap response ตั้ง truncated → coverage ไม่ถูก
+  // mark แล้ว viewport fetch เติมกรอบย่อยเองตอนเลื่อนแผนที่
+  static const fullBox = 'west=97&south=5&east=106&north=21&limit=2000';
 
   /// suffix กัน id ร่างชนเมื่อบันทึก 2 ครั้งใน microsecond เดียวกัน
   static int _draftSeq = 0;
 
-  /// ไฟล์ cache payload ดาวน์โหลดล่าสุด — fallback ตอนเน็ตล่ม.
-  static const _cacheName = 'parcels_cache.json';
-
-  Future<File> _cacheFile() async =>
-      File('${(await getApplicationDocumentsDirectory()).path}/$_cacheName');
-
-  // ---- รูปถ่าย — image_picker คืนไฟล์ใน temp cache ที่ระบบล้าง ----
-  // ได้ทุกเมื่อ; draft/activity เก็บแค่ path เลยต้องย้ายมา documents
-
-  static int _photoSeq = 0;
-
-  Future<Directory> _photosDir() async =>
-      Directory('${(await getApplicationDocumentsDirectory()).path}/photos');
-
-  /// คัดลอกรูปไปเก็บถาวรใน documents — คืน path ใหม่ (path เดิมถ้า
-  /// copy ไม่ได้ ดีกว่าทิ้งรูป; path ที่ persist แล้วคืนตัวเดิม)
-  Future<String> _persistPhoto(String path) async {
-    try {
-      final dir = await _photosDir();
-      if (path.startsWith('${dir.path}/')) return path;
-      final src = File(path);
-      if (!await src.exists()) return path;
-      if (!await dir.exists()) await dir.create(recursive: true);
-      final i = path.lastIndexOf('.');
-      final ext = i < 0 ? '.jpg' : path.substring(i);
-      final name =
-          'p_${DateTime.now().microsecondsSinceEpoch}_${_photoSeq++}$ext';
-      return (await src.copy('${dir.path}/$name')).path;
-    } catch (_) {
-      return path;
-    }
-  }
-
-  /// ลบรูปที่ persist ไว้ — ลบเฉพาะไฟล์ใต้ photos/ เท่านั้น กัน
-  /// เผลอลบไฟล์อื่นของผู้ใช้
-  Future<void> _deletePersistedPhoto(String path) async {
-    try {
-      final dir = await _photosDir();
-      if (path.startsWith('${dir.path}/')) {
-        final f = File(path);
-        if (await f.exists()) await f.delete();
-      }
-    } catch (_) {}
-  }
+  // ================================================================
+  // Local persistence — delegate ไป ParcelLocalStore (signature เดิม)
+  // ================================================================
 
   /// ข้อมูลแปลงที่ดาวน์โหลดครั้งล่าสุด — ใช้เมื่อเครือข่ายล่ม.
   /// คืน null ถ้าไม่เคยดาวน์โหลดสำเร็จ.
   Future<ParcelPage?> loadCachedParcels() async {
+    final body = await _local.readParcelCache();
+    if (body == null) return null;
     try {
-      final f = await _cacheFile();
-      if (!await f.exists()) return null;
-      final page = await compute(_parseParcelList, await f.readAsString());
+      final page = await compute(_parseParcelList, body);
       return (
-        items: [...page.items, ...await _loadDrafts()],
+        items: [...page.items, ...await _drafts()],
         truncated: page.truncated,
       );
     } catch (_) {
@@ -116,76 +97,36 @@ class ParcelService {
 
   /// แปลงฉบับร่างที่บันทึกลงเครื่องทั้งหมด — ใช้โดยหน้า
   /// "ข้อมูลฉบับร่าง" และ merge เข้าชุดแปลงตอนโหลดแผนที่
-  Future<List<Parcel>> fetchDrafts() => _loadDrafts();
-
-  Future<List<Parcel>> _loadDrafts() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_draftsKey);
-    if (raw == null) return [];
+  /// อ่านร่างทั้งหมด — prune ร่าง confirmed เก่าเกินกำหนดก่อนเสมอ
+  /// (เรียกจาก service เพราะ prune เขียน prefs ผ่าน write queue
+  /// เดียวกัน; ใส่ใน loadDrafts ที่ถูกเรียกข้างใน _serialized
+  /// จะ deadlock — queue รอตัวเอง)
+  Future<List<Parcel>> _drafts() async {
     try {
-      return [
-        for (final j in jsonDecode(raw) as List)
-          Parcel.fromJson(j as Map<String, dynamic>),
-      ];
-    } catch (_) {
-      return [];
-    }
+      await _local.pruneConfirmedDrafts();
+    } catch (_) {}
+    return _local.loadDrafts();
   }
 
-  Future<void> _saveDraft(Parcel p) async {
-    final prefs = await SharedPreferences.getInstance();
-    final drafts = await _loadDrafts();
-    drafts.add(p);
-    await prefs.setString(
-      _draftsKey,
-      jsonEncode([for (final d in drafts) d.toJson()]),
-    );
-  }
+  Future<List<Parcel>> fetchDrafts() => _drafts();
+
+  /// รหัสที่ใช้ยิง POST จริงของร่างนี้ — จำไว้ในเครื่อง เพื่อกดยืนยันซ้ำแล้วไม่สร้างแปลงใบที่สอง
+  /// (gen รหัสที่นี่ แต่เขียนลง prefs ผ่าน write queue ของ local
+  /// store เดียวกันกับ saveDraft — ไม่เขียน prefs ตรงๆ เอง)
+  Future<String> ensureClientId(Parcel draft) =>
+      _local.ensureClientId(draft, newPlotId());
 
   /// ยืนยันร่างสำเร็จ — ไม่ลบ แต่ stamp `status = 'confirmed'` ไว้
   /// ให้หน้าฉบับร่างกรอง "ยืนยันแล้ว/ยังไม่ยืนยัน" ได้
-  Future<void> markDraftConfirmed(String id) async {
-    final prefs = await SharedPreferences.getInstance();
-    final drafts = await _loadDrafts();
-    final i = drafts.indexWhere((d) => d.id == id);
-    if (i < 0) return;
-    final d = drafts[i];
-    drafts[i] = Parcel(
-      id: d.id,
-      name: d.name,
-      variety: d.variety,
-      owner: d.owner,
-      productionYear: d.productionYear,
-      meta: d.meta,
-      status: 'confirmed',
-      points: d.points,
-      isDraft: d.isDraft,
-      savedAt: d.savedAt,
-      centerOverride: d.centerOverride,
-    );
-    await prefs.setString(
-      _draftsKey,
-      jsonEncode([for (final d in drafts) d.toJson()]),
-    );
-  }
+  Future<void> markDraftConfirmed(String id) => _local.markDraftConfirmed(id);
 
-  // ---- กิจกรรมแปลง — บันทึกลงเครื่องก่อน รอ endpoint นำส่ง backend ----
+  /// Removes a stored draft by id (e.g. after it's pushed to the backend).
+  Future<void> removeDraft(String id) => _local.removeDraft(id);
 
-  static const _activityKey = 'activity_drafts_v1';
-
-  Future<List<Map<String, dynamic>>> _loadActivities() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_activityKey);
-    if (raw == null) return [];
-    try {
-      return [
-        for (final j in jsonDecode(raw) as List)
-          Map<String, dynamic>.from(j as Map),
-      ];
-    } catch (_) {
-      return [];
-    }
-  }
+  /// ประวัติคำค้นหาบนแผนที่ — เก็บในเครื่องต่อ user
+  Future<List<String>> loadSearchHistory() => _local.loadSearchHistory();
+  Future<void> pushSearchHistory(String q) => _local.pushSearchHistory(q);
+  Future<void> removeSearchHistory(String q) => _local.removeSearchHistory(q);
 
   /// บันทึกกิจกรรมลงเครื่อง — `detailPending` = บันทึกเฉพาะรูปไว้ก่อน
   /// รอกรอกรายละเอียด ("นำส่งกิจกรรมในเครื่อง" จะหยิบ list นี้ต่อ)
@@ -201,7 +142,7 @@ class ParcelService {
     String? npkP,
     String? npkK,
     bool? mpiApplied,
-    List<Map<String, dynamic>>? fertilizerRounds,
+    List<FertRound>? fertilizerRounds,
     String? organicFertilizerType,
     String? organicRate,
     String? organicDate,
@@ -235,142 +176,334 @@ class ParcelService {
     bool? seedCane,
     String? seedCaneNote,
     String? suggestion,
-    // แก้ไขร่างเดิม — ส่ง id ของรายการเดิมมา จะเขียนทับแทนเพิ่มใหม่
-    // (เก็บ id/createdAt/submitStatus เดิมไว้)
     String? activityId,
-    // ผู้บันทึก (แสดงในหน้าประวัติ) — มาจาก profile ผู้ใช้ที่ล็อกอิน
     String? recordedBy,
     String? recordedByRole,
-  }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final items = await _loadActivities();
-    final entry = <String, dynamic>{
-      'id': activityId ?? 'act-${DateTime.now().millisecondsSinceEpoch}',
-      'plotId': plotId,
-      'photos': [for (final p in photoPaths) await _persistPhoto(p)],
-      'detailPending': detailPending,
-      'plantedAt': ?plantedAt,
-      'caneGroup': ?caneGroup,
-      'herbicideUsed': ?herbicideUsed,
-      'fertilizerRate': ?fertilizerRate,
-      'npkN': ?npkN,
-      'npkP': ?npkP,
-      'npkK': ?npkK,
-      'mpiApplied': ?mpiApplied,
-      'fertilizerRounds': ?fertilizerRounds,
-      'organicFertilizerType': ?organicFertilizerType,
-      'organicRate': ?organicRate,
-      'organicDate': ?organicDate,
-      'dolomiteRate': ?dolomiteRate,
-      'dolomiteDate': ?dolomiteDate,
-      'weedPresent': ?weedPresent,
-      'subsoiled': ?subsoiled,
-      'subsoilDepth': ?subsoilDepth,
-      'diseasePresent': ?diseasePresent,
-      'diseaseType': ?diseaseType,
-      'diseaseSpread': ?diseaseSpread,
-      'diseaseManaged': ?diseaseManaged,
-      'pestPresent': ?pestPresent,
-      'pestType': ?pestType,
-      'pestSpread': ?pestSpread,
-      'pestDamage': ?pestDamage,
-      'pestManaged': ?pestManaged,
-      'hilled': ?hilled,
-      'germinationPercent': ?germinationPercent,
-      'harvestGroupFarmerId': ?harvestGroupFarmerId,
-      'harvestGroupFarmer': ?harvestGroupFarmer,
-      'lossReason': ?lossReason,
-      'lossAreaRai': ?lossAreaRai,
-      'yieldEstimate': ?yieldEstimate,
-      'totalTons': ?totalTons,
-      'cutVarietyDeduction': ?cutVarietyDeduction,
-      'cutLossKgPerRai': ?cutLossKgPerRai,
-      'cutLossTons': ?cutLossTons,
-      'cutLossReason': ?cutLossReason,
-      'actualHarvestTons': ?actualHarvestTons,
-      'seedCane': ?seedCane,
-      'seedCaneNote': ?seedCaneNote,
-      'suggestion': ?suggestion,
-      'recordedBy': ?recordedBy,
-      'recordedByRole': ?recordedByRole,
-    };
-    // อัปเดตรายการเดิม — คงเวลาบันทึกแรก + สถานะการส่งไว้
-    if (activityId != null) {
-      final i = items.indexWhere((a) => a['id'] == activityId);
-      if (i >= 0) {
-        entry['createdAt'] = items[i]['createdAt'];
-        entry['submitStatus'] = items[i]['submitStatus'] ?? 'pending';
-        // ผู้บันทึกเดิม — ถ้า call นี้ไม่ได้ส่งมาให้คงค่าเดิมไว้
-        entry['recordedBy'] ??= items[i]['recordedBy'];
-        entry['recordedByRole'] ??= items[i]['recordedByRole'];
-        items[i] = entry;
-        await prefs.setString(_activityKey, jsonEncode(items));
-        return;
-      }
-    }
-    entry['submitStatus'] = 'pending';
-    entry['createdAt'] = DateTime.now().toIso8601String();
-    items.add(entry);
-    await prefs.setString(_activityKey, jsonEncode(items));
-  }
+  }) => _local.saveActivityDraft(
+    plotId: plotId,
+    photoPaths: photoPaths,
+    detailPending: detailPending,
+    plantedAt: plantedAt,
+    caneGroup: caneGroup,
+    herbicideUsed: herbicideUsed,
+    fertilizerRate: fertilizerRate,
+    npkN: npkN,
+    npkP: npkP,
+    npkK: npkK,
+    mpiApplied: mpiApplied,
+    // serialize wire format ที่ชั้น data — caller ส่ง FertRound;
+    // null คงไว้เป็น null เพราะ store เขียนด้วย ? (ไม่แตะ field)
+    fertilizerRounds: fertilizerRounds == null
+        ? null
+        : [for (final r in fertilizerRounds) r.toJson()],
+    organicFertilizerType: organicFertilizerType,
+    organicRate: organicRate,
+    organicDate: organicDate,
+    dolomiteRate: dolomiteRate,
+    dolomiteDate: dolomiteDate,
+    weedPresent: weedPresent,
+    subsoiled: subsoiled,
+    subsoilDepth: subsoilDepth,
+    diseasePresent: diseasePresent,
+    diseaseType: diseaseType,
+    diseaseSpread: diseaseSpread,
+    diseaseManaged: diseaseManaged,
+    pestPresent: pestPresent,
+    pestType: pestType,
+    pestSpread: pestSpread,
+    pestDamage: pestDamage,
+    pestManaged: pestManaged,
+    hilled: hilled,
+    germinationPercent: germinationPercent,
+    harvestGroupFarmerId: harvestGroupFarmerId,
+    harvestGroupFarmer: harvestGroupFarmer,
+    lossReason: lossReason,
+    lossAreaRai: lossAreaRai,
+    yieldEstimate: yieldEstimate,
+    totalTons: totalTons,
+    cutVarietyDeduction: cutVarietyDeduction,
+    cutLossKgPerRai: cutLossKgPerRai,
+    cutLossTons: cutLossTons,
+    cutLossReason: cutLossReason,
+    actualHarvestTons: actualHarvestTons,
+    seedCane: seedCane,
+    seedCaneNote: seedCaneNote,
+    suggestion: suggestion,
+    activityId: activityId,
+    recordedBy: recordedBy,
+    recordedByRole: recordedByRole,
+  );
 
   /// จำนวนกิจกรรมในเครื่องของแปลง — ใช้ตั้งชื่อ "ครั้งที่ N"
-  Future<int> activityDraftCount(String plotId) async =>
-      (await _loadActivities()).where((a) => a['plotId'] == plotId).length;
+  Future<int> activityDraftCount(String plotId) =>
+      _local.activityDraftCount(plotId);
 
-  /// กิจกรรมที่บันทึกไว้ในเครื่องของแปลง — ใหม่สุดขึ้นก่อน
-  /// (หน้า "นำส่งกิจกรรมที่บันทึกไว้ในเครื่อง" แสดง list นี้)
-  Future<List<Map<String, dynamic>>> activitiesFor(String plotId) async {
-    final items = (await _loadActivities())
-        .where((a) => a['plotId'] == plotId)
-        .toList();
-    items.sort((a, b) => '${b['createdAt']}'.compareTo('${a['createdAt']}'));
-    return items;
+  /// กิจกรรมของแปลง = ในเครื่อง merge กับที่ส่งขึ้นระบบแล้ว
+  /// (`GET /plots/:id/activities`) — จับคู่ด้วย serverId:
+  /// ร่าง/คิว/ส่งไม่สำเร็จยังเป็น local; รายการที่ส่งแล้วอัปเดต
+  /// field จาก server (detail ที่ backend เก็บจริง/version) แต่
+  /// เก็บ id+photos ของ local ไว้เพราะปุ่มแก้/ลบและ thumbnail
+  /// อ้างค่าเดิม; รายการที่เครื่อง/อุปกรณ์อื่นส่งขึ้นมาก็โผล่ใน
+  /// แท็บ "ส่งสำเร็จแล้ว" — โหลดพลาดคืน local อย่างเดียว (ออฟไลน์)
+  Future<List<ActivityDraft>> activitiesFor(String plotId) async {
+    final local = await _local.activitiesFor(plotId);
+    if (!ApiConfig.enabled || _api == null) {
+      return [for (final m in local) ActivityDraft(m)];
+    }
+    final http.Response res;
+    try {
+      res = await _api.get(ApiEndpoints.plotActivities(plotId));
+    } catch (_) {
+      return [for (final m in local) ActivityDraft(m)];
+    }
+    if (res.statusCode != 200) {
+      return [for (final m in local) ActivityDraft(m)];
+    }
+    final decoded = jsonDecode(res.body);
+    final remote = decoded is Map && decoded['items'] is List
+        ? [
+            for (final x in decoded['items'] as List)
+              if (x is Map) Map<String, dynamic>.from(x),
+          ]
+        : const <Map<String, dynamic>>[];
+    final byServerId = {for (final r in remote) '${r['id']}': r};
+    final seen = <String>{};
+    final merged = <Map<String, dynamic>>[
+      for (final l in local)
+        () {
+          final serverId = '${l['serverId'] ?? ''}';
+          final r = byServerId[serverId];
+          if (r == null) return l;
+          seen.add(serverId);
+          return <String, dynamic>{
+            ...l,
+            ...r,
+            'id': l['id'],
+            'serverId': serverId,
+            'submitStatus': 'sent',
+            if (l['photos'] is List) 'photos': l['photos'],
+          };
+        }(),
+      for (final r in remote)
+        if (!seen.contains('${r['id']}'))
+          <String, dynamic>{
+            ...r,
+            'serverId': '${r['id']}',
+            'submitStatus': 'sent',
+          },
+    ];
+    merged.sort((a, b) => '${b['createdAt']}'.compareTo('${a['createdAt']}'));
+    return [for (final m in merged) ActivityDraft(m)];
   }
 
-  /// ลบกิจกรรมในเครื่อง + ลบรูปที่ persist ไว้ตามรายการด้วย
-  /// กันไฟล์รกค้างในเครื่อง
+  /// จำนวนกิจกรรมใหม่ที่ยังไม่เคยเปิดดู — ใช้เป็น badge บนปุ่มเมนู
+  Future<int> unseenActivityCount(String plotId) =>
+      _local.unseenActivityCount(plotId);
+
+  /// ทำเครื่องหมายว่าดูกิจกรรมของแปลงครบแล้ว — badge หาย
+  /// best-effort: prefs พังก็แค่ badge ค้างรอบหน้า ไม่ควร throw
+  /// ทำ tap handler ใน sheet พัง
+  Future<void> markActivitiesSeen(String plotId) async {
+    try {
+      await _local.markActivitiesSeen(plotId);
+    } catch (_) {}
+  }
+
+  /// ล้างสถานะ "ดูแล้ว" ทั้งหมด — เรียกตอน logout เพราะเป็นข้อมูล
+  /// ตามผู้ใช้ (อีกคน login เครื่องเดียวกันไม่ควรเห็น badge ตามของเก่า)
+  /// ร่าง/คิวส่งไม่แตะ — งานค้างของผู้ใช้ต้องอยู่ครบ
+  static Future<void> clearActivitySeen() =>
+      ParcelLocalStore.clearActivitySeen();
+
+  /// ลบกิจกรรมในเครื่อง + ลบรูปที่ persist ไว้ตามรายการด้วย;
+  /// รายการที่เคยขึ้น server แล้ว (ส่งสำเร็จ/มี version) คิว
+  /// DELETE /activities/:id ตามหลัง — ลบแต่ในเครื่องฝั่ง
+  /// server จะกลายเป็น record เรือนแม่
   Future<void> removeActivityDraft(String id) async {
-    final prefs = await SharedPreferences.getInstance();
-    final items = await _loadActivities();
-    final removed = items.where((a) => a['id'] == id).toList();
-    items.removeWhere((a) => a['id'] == id);
-    await prefs.setString(_activityKey, jsonEncode(items));
-    for (final a in removed) {
-      for (final p in a['photos'] as List? ?? const []) {
-        await _deletePersistedPhoto('$p');
+    final act = await _local.activityById(id);
+    await _local.removeActivityDraft(id);
+    if (act == null) return;
+    final serverId = '${act['serverId'] ?? ''}';
+    final onServer = act['submitStatus'] == 'sent' || act['version'] is int;
+    if (!onServer || serverId.isEmpty) return;
+    final v = toIntOrNull(act['version']);
+    await _queuePendingEdit('${act['plotId'] ?? ''}', {
+      'activityId': serverId,
+      'version': ?v,
+    }, kind: 'activityDelete');
+    // ไม่รอผล — flush จัดการ retry/ออฟไลน์เองตามกลไกคิวเดิม
+    unawaited(flushPendingEdits());
+  }
+
+  /// นำส่งกิจกรรมที่บันทึกในเครื่องขึ้นระบบ —
+  /// `POST /plots/:id/activities` body = `{id: uuid(serverId),`
+  /// ฟิลด์กิจกรรมทั้งชุด, photoCount}` (backend schema:
+  /// `{id, plantedAt?, detailPending?, photoCount 1-3}` —
+  /// field นอก schema ถูก strip เงียบๆ; รูปยังอยู่เครื่อง)
+  /// สำเร็จ → mark 'sent', transport fail → mark 'queued' +
+  /// throw [ActivityQueued], server ปฏิเสธ → mark 'failed' + throw
+  /// ให้ UI แจ้งเหตุผล
+  Future<void> submitActivity(String plotId, ActivityDraft activity) async {
+    if (!ApiConfig.enabled || _api == null) {
+      throw Exception('ออฟไลน์อยู่ — นำส่งไม่ได้');
+    }
+    final actId = activity.id;
+    // uuid ต้องคงเดิมข้าม retry — backend dedup ด้วย id ถ้า
+    // เปลี่ยนทุกครั้งจะสร้างกิจกรรมซ้ำใน DB; null = ร่างถูกลบ
+    // ไปแล้ว ห้ามยิง (ไม่งั้นเกิดกิจกรรมเรือนแม่ใน DB)
+    final serverId = await _local.ensureActivityServerId(actId);
+    if (serverId == null) {
+      throw Exception('ร่างกิจกรรมถูกลบไปแล้ว');
+    }
+    // photoCount นับเฉพาะไฟล์ที่ยังอยู่จริง — path ที่ไฟล์โดนลบ
+    // ไปแล้วไม่นับ (backend รับ 0 ได้ตาม contract ล่าสุด)
+    final livePhotos = [
+      for (final p in activity.photos)
+        // web ไม่มี filesystem — path ที่เหลือคือ blob: ของ session นี้
+        if (kIsWeb || File(p).existsSync()) p,
+    ];
+    final body = <String, dynamic>{
+      'id': serverId,
+      for (final e in activity.raw.entries)
+        if (!const {
+          'id',
+          'serverId',
+          'submitStatus',
+          'plotId',
+          'photos',
+          // version ของ server — ใช้ตัดสิน POST/PATCH เท่านั้น
+          // ห้ามรวมเข้า body เดี๋ยวหลุดไปเป็น field ใน detail
+          'version',
+        }.contains(e.key))
+          e.key: e.value,
+      'photoCount': livePhotos.length,
+    };
+    final http.Response res;
+    try {
+      // เคยส่งแล้ว (version merge มาจาก server) → PATCH ทับ
+      // ของเดิม; รายการใหม่ POST สร้าง record เหมือนเดิม
+      res = toIntOrNull(activity.raw['version']) != null
+          ? await _patchActivity(
+              plotId,
+              serverId,
+              body,
+              toIntOrNull(activity.raw['version'])!,
+            )
+          : await _api.postJson(ApiEndpoints.plotActivities(plotId), body);
+    } on TransportException {
+      // เน็ตหลุด/timeout — คิวไว้ส่งอัตโนมัติตอนเน็ตกลับ
+      // (flushQueuedActivities) ไม่นับเป็น "ส่งไม่สำเร็จ"
+      // ที่ต้องให้ผู้ใช้ตัดสินใจเหมือน server ปฏิเสธ
+      try {
+        await _local.setActivitySubmitStatus(actId, 'queued');
+      } catch (_) {}
+      throw const ActivityQueued();
+    } catch (_) {
+      try {
+        await _local.setActivitySubmitStatus(actId, 'failed');
+      } catch (_) {}
+      throw Exception('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — ลองใหม่เมื่อออนไลน์');
+    }
+    if (res.statusCode == 200 || res.statusCode == 201) {
+      // server รับแล้ว = สำเร็จ — เขียนสถานะลงเครื่องพลาด (ดิสก์เต็ม)
+      // ห้ามรายงาน fail ไม่งั้นผู้ใช้กดส่งซ้ำ → กิจกรรมซ้ำในระบบ;
+      // เก็บ version ที่ server คืนด้วย — เป็น guard ของ PATCH/
+      // DELETE รอบถัดไป + ตัวบอกว่ารายการอยู่บน server แล้ว
+      int? serverVersion;
+      try {
+        final j = jsonDecode(res.body);
+        if (j is Map) serverVersion = toIntOrNull(j['version']);
+      } catch (_) {}
+      try {
+        await _local.setActivitySubmitStatus(
+          actId,
+          'sent',
+          version: serverVersion,
+        );
+      } catch (_) {}
+      return;
+    }
+    try {
+      await _local.setActivitySubmitStatus(actId, 'failed');
+    } catch (_) {}
+    throw Exception('นำส่งไม่สำเร็จ: ${_errorDetail(res)}');
+  }
+
+  /// กิจกรรมที่เคยส่งแล้วถูกแก้ — `PATCH /activities/:id` ด้วย
+  /// version (POST id เดิม backend คืนของเก่าไม่อัปเดต);
+  /// 404 = record บน server ถูกลบไปแล้ว → สร้างใหม่ด้วย POST;
+  /// 409 VERSION_CONFLICT → ดึง version สดจาก `current` ลองครั้งเดียว
+  Future<http.Response> _patchActivity(
+    String plotId,
+    String activityId,
+    Map<String, dynamic> body,
+    int version,
+  ) async {
+    // caller ยิงเฉพาะตอนออนไลน์อยู่แล้ว — กัน analyzer เฉยๆ
+    final api = _api;
+    if (api == null) throw StateError('ออฟไลน์อยู่');
+    final patchBody = <String, Object?>{
+      ...(Map<String, dynamic>.of(body)..remove('id')),
+      'version': version,
+    };
+    var res = await api.patchJson(ApiEndpoints.activity(activityId), patchBody);
+    if (res.statusCode == 404) {
+      return api.postJson(ApiEndpoints.plotActivities(plotId), body);
+    }
+    if (res.statusCode == 409) {
+      final j = jsonDecode(res.body);
+      final cur = j is Map ? j['current'] : null;
+      final fresh = cur is Map ? toIntOrNull(cur['version']) : null;
+      if (fresh != null) {
+        patchBody['version'] = fresh;
+        res = await api.patchJson(ApiEndpoints.activity(activityId), patchBody);
       }
     }
+    return res;
   }
 
-  // ---- จุดเสี่ยงภัยพิบัติ — เก็บลงเครื่องก่อน รอ endpoint backend ----
+  /// path ของ DELETE /activities/:id — version ที่รู้ล่าสุด
+  /// แนบเป็น query guard (backend: `?version=` ใส่ได้ไม่บังคับ)
+  String _activityDeletePath(Map<String, Object?> body) {
+    final v = toIntOrNull(body['version']);
+    final base = ApiEndpoints.activity('${body['activityId']}');
+    return v == null ? base : '$base?version=$v';
+  }
 
-  static const _riskKey = 'risk_points_v1';
-
-  Future<List<Map<String, dynamic>>> _loadRiskPoints() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_riskKey);
-    if (raw == null) return [];
-    try {
-      return [
-        for (final j in jsonDecode(raw) as List)
-          Map<String, dynamic>.from(j as Map),
-      ];
-    } catch (_) {
-      return [];
+  /// ส่งกิจกรรมที่คิวไว้ตอนออฟไลน์ขึ้นระบบอัตโนมัติ — เรียกเมื่อ
+  /// connectivity กลับมา; รายการที่เน็ตยังไม่นิ่งค้างเป็น 'queued'
+  /// ต่อรอรอบถัดไป, server ปฏิเสธ → 'failed' ให้ผู้ใช้ตัดสินใจ
+  Future<void> flushQueuedActivities() async {
+    if (!ApiConfig.enabled || _api == null) return;
+    for (final a in await _local.queuedActivities()) {
+      try {
+        await submitActivity('${a['plotId']}', ActivityDraft(a));
+      } on ActivityQueued {
+        // ยังส่งไม่ได้ — ปล่อยค้างในคิวรอรอบถัดไป
+      } catch (_) {
+        // server ปฏิเสธ → submitActivity mark 'failed' ให้แล้ว
+      }
     }
   }
 
   /// จุดเสี่ยงล่าสุดของแปลง (เก็บทับรายการเดิมต่อ plotId)
-  Future<Map<String, dynamic>?> riskPointFor(String plotId) async {
-    for (final r in await _loadRiskPoints()) {
-      if (r['plotId'] == plotId) return r;
-    }
-    return null;
+  Future<RiskPointRecord?> riskPointFor(String plotId) async {
+    final r = await _local.riskPointFor(plotId);
+    return r == null ? null : RiskPointRecord(r);
   }
 
-  /// บันทึก/อัปเดตจุดเสี่ยงของแปลง — type จาก backend riskLevels,
-  /// severity 1-5, name/note พิมพ์เอง
+  /// ประเภทจุดเสี่ยงล่าสุดของทุกแปลง — plotId → type แผนที่ใช้ทาสี
+  /// polygon ตามสถานะนี้
+  Future<Map<String, String>> riskPointTypes() async => {
+    for (final r in await _local.loadRiskPoints())
+      '${r['plotId']}': '${r['type'] ?? ''}',
+  };
+
+  /// บันทึก/อัปเดตจุดเสี่ยงของแปลง — `PUT /plots/:id/risk-point`
+  /// (upsert ต่อแปลง; type ต้องตรงตัวเลือก riskLevels ของ backend)
+  /// เขียน local เสมอ — แผนที่ทาสี + prefill sheet อ่านจาก store;
+  /// เน็ตหลุดเข้าคิว pending edits ชนิด 'riskPoint' ส่งใหม่เอง
+  /// ตอนออนไลน์ (caller ถือว่าสำเร็จเหมือน PATCH ออฟไลน์)
   Future<void> saveRiskPoint({
     required String plotId,
     required String type,
@@ -378,92 +511,89 @@ class ParcelService {
     int? severity,
     String? note,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final items = await _loadRiskPoints();
-    items.removeWhere((r) => r['plotId'] == plotId);
-    items.add({
-      'plotId': plotId,
-      'type': type,
-      'name': ?name,
-      'severity': ?severity,
-      'note': ?note,
-      'updatedAt': DateTime.now().toIso8601String(),
-    });
-    await prefs.setString(_riskKey, jsonEncode(items));
-  }
-
-  // ---- โครงการส่งเสริมแปลง (นสล.) — เก็บลงเครื่องก่อน รอ endpoint ----
-
-  static const _projectKey = 'plot_projects_v1';
-
-  Future<List<Map<String, dynamic>>> _loadPlotProjects() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_projectKey);
-    if (raw == null) return [];
-    try {
-      return [
-        for (final j in jsonDecode(raw) as List)
-          Map<String, dynamic>.from(j as Map),
-      ];
-    } catch (_) {
-      return [];
+    if (ApiConfig.enabled && _api != null) {
+      final body = <String, Object?>{
+        'type': type,
+        'name': ?name,
+        'note': ?note,
+        'severity': ?severity,
+      };
+      try {
+        final res = await _api.putJson(
+          '${ApiEndpoints.plot(plotId)}/risk-point',
+          body,
+        );
+        if (res.statusCode != 200) {
+          throw Exception('บันทึกจุดเสี่ยงไม่สำเร็จ: ${_errorDetail(res)}');
+        }
+      } on TransportException {
+        // เน็ตหลุด — คิว PUT ไว้ส่งตอนออนไลน์แล้วตกไปเขียน
+        // เครื่องตามปกติ (local ยังเป็นตัวขับสีแผนที่/prefill)
+        await _queuePendingEdit(plotId, body, kind: 'riskPoint');
+      }
     }
+    await _local.saveRiskPoint(
+      plotId: plotId,
+      type: type,
+      name: name,
+      severity: severity,
+      note: note,
+    );
   }
 
   /// โครงการที่เลือกไว้ของแปลง — {items: [ชื่อ], passed: bool}
-  Future<Map<String, dynamic>?> plotProjectFor(String plotId) async {
-    for (final r in await _loadPlotProjects()) {
-      if (r['plotId'] == plotId) return r;
-    }
-    return null;
+  Future<PlotProjectRecord?> plotProjectFor(String plotId) async {
+    final r = await _local.plotProjectFor(plotId);
+    return r == null ? null : PlotProjectRecord(r);
   }
 
-  /// บันทึกรายการโครงการที่ติ๊ก — passed = ครบเกณฑ์บังคับแล้ว
+  /// บันทึกรายการโครงการที่ติ๊ก — `PUT /plots/:id/project`
+  /// (upsert ต่อแปลง) passed = ครบเกณฑ์บังคับแล้ว; เขียน local
+  /// เสมอ + เน็ตหลุดเข้าคิว kind 'project' ส่งใหม่ตอนออนไลน์
+  /// choices = ตัวเลือกย่อยต่อเกณฑ์ {ชื่อเกณฑ์: ชนิด} (เช่น ชนิดปุ๋ยอินทรีย์)
   Future<void> savePlotProject({
     required String plotId,
     required List<String> items,
+    Map<String, String> choices = const {},
     required bool passed,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final rows = await _loadPlotProjects();
-    rows.removeWhere((r) => r['plotId'] == plotId);
-    rows.add({
-      'plotId': plotId,
-      'items': items,
-      'passed': passed,
-      'updatedAt': DateTime.now().toIso8601String(),
-    });
-    await prefs.setString(_projectKey, jsonEncode(rows));
-  }
-
-  // ---- ยืนยันแปลงข้ามปี — เก็บลงเครื่องก่อน รอ endpoint นำส่ง ----
-
-  static const _confirmKey = 'parcel_confirms_v1';
-
-  Future<List<Map<String, dynamic>>> _loadParcelConfirms() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_confirmKey);
-    if (raw == null) return [];
-    try {
-      return [
-        for (final j in jsonDecode(raw) as List)
-          Map<String, dynamic>.from(j as Map),
-      ];
-    } catch (_) {
-      return [];
+    if (ApiConfig.enabled && _api != null) {
+      final body = <String, Object?>{
+        'items': items,
+        'passed': passed,
+        if (choices.isNotEmpty) 'choices': choices,
+      };
+      try {
+        final res = await _api.putJson(
+          '${ApiEndpoints.plot(plotId)}/project',
+          body,
+        );
+        if (res.statusCode != 200) {
+          throw Exception('บันทึกโครงการไม่สำเร็จ: ${_errorDetail(res)}');
+        }
+      } on TransportException {
+        await _queuePendingEdit(plotId, body, kind: 'project');
+      }
     }
+    await _local.savePlotProject(
+      plotId: plotId,
+      items: items,
+      choices: choices,
+      passed: passed,
+    );
   }
 
   /// การยืนยันข้ามปีล่าสุดของแปลง (เก็บทับรายการเดิมต่อ plotId)
-  Future<Map<String, dynamic>?> parcelConfirmFor(String plotId) async {
-    for (final r in await _loadParcelConfirms()) {
-      if (r['plotId'] == plotId) return r;
-    }
-    return null;
+  Future<ParcelConfirmRecord?> parcelConfirmFor(String plotId) async {
+    final r = await _local.parcelConfirmFor(plotId);
+    return r == null ? null : ParcelConfirmRecord(r);
   }
 
-  /// บันทึกยืนยันแปลงข้ามปี — รูป copy เข้า documents เหมือน
-  /// รูปกิจกรรม/รูปแปลง กัน temp cache ถูกระบบล้าง
+  /// บันทึกยืนยันแปลงข้ามปี — `PUT /plots/:id/confirm` (upsert
+  /// ต่อแปลง; backend บังคับ targetYear+status เลยยิงเฉพาะตอนมี
+  /// ครบ — ร่างที่ยังเลือกไม่ครบอยู่แค่ในเครื่อง) เน็ตหลุดเข้า
+  /// คิว kind 'confirm'; รูป copy เข้า documents เหมือนรูป
+  /// กิจกรรม/รูปแปลง กัน temp cache ถูกระบบล้าง
   Future<void> saveParcelConfirm({
     required String plotId,
     String? targetYear,
@@ -472,50 +602,52 @@ class ParcelService {
     List<String> photoPaths = const [],
     String? recordedBy,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final rows = await _loadParcelConfirms();
-    rows.removeWhere((r) => r['plotId'] == plotId);
-    rows.add({
-      'plotId': plotId,
-      'targetYear': ?targetYear,
-      'status': ?status,
-      'note': ?note,
-      'photos': [for (final p in photoPaths) await _persistPhoto(p)],
-      'recordedBy': ?recordedBy,
-      'updatedAt': DateTime.now().toIso8601String(),
-    });
-    await prefs.setString(_confirmKey, jsonEncode(rows));
-  }
-
-  // ---- สถานะแปลงตัด — เก็บลงเครื่องก่อน รอ endpoint backend ----
-
-  static const _cutKey = 'cut_status_v1';
-
-  Future<List<Map<String, dynamic>>> _loadCutStatus() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_cutKey);
-    if (raw == null) return [];
-    try {
-      return [
-        for (final j in jsonDecode(raw) as List)
-          Map<String, dynamic>.from(j as Map),
-      ];
-    } catch (_) {
-      return [];
+    if (ApiConfig.enabled &&
+        _api != null &&
+        targetYear != null &&
+        status != null) {
+      final body = <String, Object?>{
+        'targetYear': targetYear,
+        'status': status,
+        'note': ?note,
+        'photoCount': photoPaths.length,
+        'recordedBy': ?recordedBy,
+      };
+      try {
+        final res = await _api.putJson(
+          '${ApiEndpoints.plot(plotId)}/confirm',
+          body,
+        );
+        if (res.statusCode != 200) {
+          throw Exception('บันทึกยืนยันแปลงไม่สำเร็จ: ${_errorDetail(res)}');
+        }
+      } on TransportException {
+        await _queuePendingEdit(plotId, body, kind: 'confirm');
+      }
     }
+    await _local.saveParcelConfirm(
+      plotId: plotId,
+      targetYear: targetYear,
+      status: status,
+      note: note,
+      photoPaths: photoPaths,
+      recordedBy: recordedBy,
+    );
   }
 
   /// สถานะตัดล่าสุดของแปลง — {status, startDate, endDate,
   /// estimateTons, cutCaneTons, updatedAt}
-  Future<Map<String, dynamic>?> cutStatusFor(String plotId) async {
-    for (final r in await _loadCutStatus()) {
-      if (r['plotId'] == plotId) return r;
-    }
-    return null;
+  Future<CutStatusRecord?> cutStatusFor(String plotId) async {
+    final r = await _local.cutStatusFor(plotId);
+    return r == null ? null : CutStatusRecord(r);
   }
 
-  /// บันทึก/อัปเดตสถานะแปลงตัด — status = ชื่อตัวเลือกที่แสดง,
-  /// statusCode = รหัสสถานะจาก backend (กัน label เปลี่ยน)
+  /// บันทึก/อัปเดตสถานะแปลงตัด — `PUT /plots/:id/cut` (upsert
+  /// ต่อแปลง + backend อัปเดต plot.cutStatus ให้เมื่อ status
+  /// ตรงตัวเลือก) status = ชื่อตัวเลือกที่แสดง, statusCode =
+  /// รหัสสถานะจาก backend (กัน label เปลี่ยน); เขียน local เสมอ
+  /// + เน็ตหลุดเข้าคิว kind 'cut' — status ว่าง (ยังไม่เลือก)
+  /// backend ปฏิเสธ min(1) เลยเก็บเฉพาะเครื่อง
   Future<void> saveCutStatus({
     required String plotId,
     required String status,
@@ -525,57 +657,72 @@ class ParcelService {
     String? estimateTons,
     String? cutCaneTons,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final rows = await _loadCutStatus();
-    rows.removeWhere((r) => r['plotId'] == plotId);
-    rows.add({
-      'plotId': plotId,
-      'status': status,
-      'statusCode': ?statusCode,
-      'startDate': ?startDate,
-      'endDate': ?endDate,
-      'estimateTons': ?estimateTons,
-      'cutCaneTons': ?cutCaneTons,
-      'updatedAt': DateTime.now().toIso8601String(),
-    });
-    await prefs.setString(_cutKey, jsonEncode(rows));
-  }
-
-  /// Removes a stored draft by id (e.g. after it's pushed to the backend).
-  Future<void> removeDraft(String id) async {
-    final prefs = await SharedPreferences.getInstance();
-    final drafts = await _loadDrafts();
-    final removed = drafts.where((d) => d.id == id).toList();
-    drafts.removeWhere((d) => d.id == id);
-    await prefs.setString(
-      _draftsKey,
-      jsonEncode([for (final d in drafts) d.toJson()]),
-    );
-    // ลบรูปที่ persist ไว้ตามร่างด้วย กันไฟล์รกค้างในเครื่อง
-    for (final d in removed) {
-      for (final p in d.meta?['photos'] as List? ?? const []) {
-        await _deletePersistedPhoto('$p');
+    if (ApiConfig.enabled && _api != null && status.isNotEmpty) {
+      final body = <String, Object?>{
+        'status': status,
+        'statusCode': ?statusCode,
+        'startDate': ?startDate,
+        'endDate': ?endDate,
+        'estimateTons': ?estimateTons,
+        'cutCaneTons': ?cutCaneTons,
+      };
+      try {
+        final res = await _api.putJson(
+          '${ApiEndpoints.plot(plotId)}/cut',
+          body,
+        );
+        if (res.statusCode != 200) {
+          throw Exception('บันทึกสถานะแปลงตัดไม่สำเร็จ: ${_errorDetail(res)}');
+        }
+      } on TransportException {
+        await _queuePendingEdit(plotId, body, kind: 'cut');
       }
     }
+    await _local.saveCutStatus(
+      plotId: plotId,
+      status: status,
+      statusCode: statusCode,
+      startDate: startDate,
+      endDate: endDate,
+      estimateTons: estimateTons,
+      cutCaneTons: cutCaneTons,
+    );
   }
+
+  /// จำนวน PATCH ที่ค้างในคิวรอส่ง — ใช้แสดง badge/สถานะ
+  Future<int> pendingEditCount() async =>
+      (await _local.loadPendingEdits()).length;
+
+  // ================================================================
+  // Network — backend API
+  // ================================================================
 
   /// เบา — รายการปีการผลิต + จำนวน สำหรับหน้าเลือกดาวน์โหลด.
   /// `GET /plots/years` รวดเดียว (GROUP BY ฝั่ง server) + drafts
   /// ในเครื่อง. ข้อมูลหนัก (ขอบแปลง) ดึงตอนกดดาวน์โหลดผ่าน [fetchParcels].
   Future<({Map<String?, int> years, List<Parcel> drafts})>
   fetchYearIndex() async {
-    final drafts = await _loadDrafts();
+    final drafts = await _drafts();
     if (ApiConfig.enabled && _api != null) {
       final res = await _api.get(ApiEndpoints.plotsYears);
       if (res.statusCode != 200) {
         throw Exception('โหลดรายการปีไม่สำเร็จ (${res.statusCode})');
       }
-      final items = jsonDecode(res.body)['items'] as List;
+      // backend อาจส่ง {items:[...]} หรือ list ตรง — ทนทั้งสองรูปแบบ
+      final body = jsonDecode(res.body);
+      final items = body is List
+          ? body
+          : body is Map<String, dynamic>
+          ? body['items'] is List
+                ? body['items'] as List
+                : const []
+          : const [];
       return (
         years: {
           for (final j in items)
-            (j as Map<String, dynamic>)['year'] as String?: (j['count'] as num)
-                .toInt(),
+            if (j is Map)
+              j['year']?.toString():
+                  num.tryParse('${j['count']}')?.toInt() ?? 0,
         },
         drafts: drafts,
       );
@@ -601,7 +748,7 @@ class ParcelService {
     // เลือกปีว่างเปล่า = เอาเฉพาะ draft ในเครื่อง (ถ้าส่ง years ว่าง
     // ไป backend จะตีความเป็น "ทุกปี")
     if (years != null && years.isEmpty) {
-      return (items: await _loadDrafts(), truncated: false);
+      return (items: await _drafts(), truncated: false);
     }
     if (ApiConfig.enabled && _api != null) {
       // เลือกเฉพาะ "ไม่มีปี" → join ได้ '' — ส่งแค่ nullYear=1
@@ -622,22 +769,18 @@ class ParcelService {
         throw Exception('โหลดข้อมูลพื้นที่ไม่สำเร็จ (${res.statusCode})');
       }
       // เขียน cache ก่อน parse — ถ้าคราวหน้าเน็ตล่มยังมีข้อมูลเปิดได้
-      unawaited(() async {
-        try {
-          await (await _cacheFile()).writeAsString(res.body);
-        } catch (_) {}
-      }());
+      unawaited(_local.writeParcelCache(res.body));
       // parse ใน isolate — payload หลายพันแปลง jsonDecode+map บน
       // main isolate จะค้างจอ โดยเฉพาะเครื่องสเปคต่ำ
       onProcessing?.call();
       final page = await compute(_parseParcelList, res.body);
       return (
-        items: [...page.items, ...await _loadDrafts()],
+        items: [...page.items, ...await _drafts()],
         truncated: page.truncated,
       );
     }
     // Mock — used only when the backend is disabled.
-    return (items: [..._mockParcels, ...await _loadDrafts()], truncated: false);
+    return (items: [..._mockParcels, ...await _drafts()], truncated: false);
   }
 
   /// รายการแปลงแบบเพจ (`GET /plots`) — ใช้หน้ากิจกรรมแปลง
@@ -689,34 +832,96 @@ class ParcelService {
     if (res.statusCode != 200) {
       throw Exception('โหลดรายการแปลงไม่สำเร็จ (${res.statusCode})');
     }
+    // cache เฉพาะเพจแรกของ list ตัวกรองว่าง — หน้ากิจกรรมแปลง
+    // เปิดมาเสิร์ฟของเก่าทันทีแล้ว refresh เงียบ (SWR เดียวกับ
+    // meta/options); filter อื่นไม่ cache — key matrix ไม่คุ้ม
+    if (cursor == null &&
+        (years == null || years.isEmpty) &&
+        (zones == null || zones.isEmpty) &&
+        (caneTypes == null || caneTypes.isEmpty) &&
+        (planted == null || planted.isEmpty) &&
+        (groupKinds == null || groupKinds.isEmpty) &&
+        (search == null || search.isEmpty)) {
+      unawaited(_local.writePlotsListCache(res.body));
+    }
     final j = jsonDecode(res.body) as Map<String, dynamic>;
-    // item เสียตัวเดียวข้ามไป — ไม่ให้ล้มทั้งเพจ
+    return _parsePlotPage(j);
+  }
+
+  /// parse body /plots เดียวกัน — ใช้ทั้ง fetch สดและ disk cache
+  /// item เสียตัวเดียวข้ามไป — ไม่ให้ล้มทั้งเพจ
+  static PlotPage _parsePlotPage(Map<String, dynamic> j) {
     final parsed = <PlotListItem>[];
-    for (final x in j['items'] as List) {
+    for (final x in j['items'] is List ? j['items'] as List : const []) {
       try {
         parsed.add(PlotListItem.fromJson(x as Map<String, dynamic>));
       } catch (_) {}
     }
     return (
       items: parsed,
-      nextCursor: j['nextCursor'] as String?,
-      total: (j['total'] as num?)?.toInt() ?? 0,
+      nextCursor: j['nextCursor']?.toString(),
+      total: toIntOrNull(j['total']) ?? 0,
     );
+  }
+
+  /// เพจแรกของ list ตัวกรองว่างจาก disk cache — stale ของ SWR
+  /// ในหน้ากิจกรรมแปลง; null = ไม่เคยโหลด/อ่านไม่ได้
+  Future<PlotPage?> loadCachedPlotsList() async {
+    final body = await _local.readPlotsListCache();
+    if (body == null) return null;
+    try {
+      return _parsePlotPage(jsonDecode(body) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// รายละเอียดแปลงทีละตัว (`GET /plots/:id`) — ใช้ตอนแตะแปลงบน
   /// แผนที่ meta ครบอยู่ที่นี่ ไม่ต้องฝังมากับ bulk payload ของ map
   /// คืน null เมื่อโหลดไม่ได้ (ออฟไลน์/ไม่พบ) — UI fallback ใช้ข้อมูล
   /// ที่มีใน Parcel อยู่แล้ว
-  Future<Map<String, dynamic>?> fetchParcelDetail(String id) async {
+  Future<PlotDetail?> fetchParcelDetail(String id) async {
     if (!ApiConfig.enabled || _api == null) return null;
     try {
       final res = await _api.get(ApiEndpoints.plot(id));
       if (res.statusCode == 200) {
-        return jsonDecode(res.body) as Map<String, dynamic>;
+        // เน็ตใช้ได้แล้ว — ล้างคิว PATCH ที่ค้างไว้เผื่อมี
+        unawaited(flushPendingEdits());
+        final j = jsonDecode(res.body);
+        if (j is Map<String, dynamic>) {
+          // เขียน disk cache — ครั้งหน้าเปิดแปลงนี้ขึ้นข้อมูลทันที
+          unawaited(_local.writePlotDetail(id, j));
+          return PlotDetail.of(j);
+        }
+        return null;
       }
     } catch (_) {}
     return null;
+  }
+
+  /// detail จาก disk cache — stale ของ SWR ใน ParcelDetailViewModel;
+  /// null = ไม่เคยเปิดแปลงนี้/อ่านไม่ได้
+  Future<PlotDetail?> loadCachedPlotDetail(String id) async {
+    try {
+      final j = await _local.readPlotDetail(id);
+      return j == null ? null : PlotDetail.of(j);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// ร่างเก่าอาจเซฟปีเป็นเลขล้วน ("2568") — normalize เป็น
+  /// "2568/69" ให้ตรง options ฝั่ง backend ก่อนส่ง/เก็บ
+  static String? _normYear(String? v) {
+    final t = v?.trim();
+    if (t == null || t.isEmpty) return null;
+    if (RegExp(r'^\d{4}$').hasMatch(t)) {
+      final y = int.tryParse(t);
+      if (y != null) {
+        return '$y/${((y + 1) % 100).toString().padLeft(2, '0')}';
+      }
+    }
+    return t;
   }
 
   /// Creates a new parcel — POST /plots when the backend is on.
@@ -750,51 +955,67 @@ class ParcelService {
     List<String> photos = const [],
     bool draft = false,
     required List<LatLng> points,
+    required String id,
     Map<String, Object?>? survey,
   }) async {
+    productionYear = _normYear(productionYear);
     // Draft = save on device only, never posts to the backend.
     if (!draft && ApiConfig.enabled && _api != null) {
-      final res = await _api.postJson(ApiEndpoints.plots, {
-        'name': name,
-        'variety': variety,
-        // Officer saves the plot for the picked farmer; farmers
-        // omit it and the backend uses their own account.
-        'farmerId': ?farmerId,
-        'productionYear': ?productionYear,
-        'officerName': ?officerName,
-        'project': ?project,
-        'caneGroup': ?caneGroup,
-        'zone': ?zone,
-        'province': ?province,
-        'district': ?district,
-        'subdistrict': ?subdistrict,
-        'village': ?village,
-        'rootNo': ?rootNo,
-        'sequenceNo': ?sequenceNo,
-        'prevPlotNo': ?prevPlotNo,
-        'caneType': ?caneType,
-        'caneVariety': ?caneVariety,
-        'ownership': ?ownership,
-        'terrain': ?terrain,
-        'hasLoss': ?hasLoss,
-        'lossRai': ?double.tryParse(lossRai ?? ''),
-        'targetYield': ?double.tryParse(targetYield ?? ''),
-        'note': ?note,
-        'survey': ?survey,
-        if (survey == null)
-          'points': [
-            for (final p in points)
-              {'latitude': p.latitude, 'longitude': p.longitude},
-          ],
-      });
-      if (res.statusCode >= 300) {
-        throw Exception('บันทึกแปลงไม่สำเร็จ: ${_errorDetail(res)}');
+      // late — อ่านเฉพาะเมื่อ draft ยัง false (try สำเร็จ);
+      // catch ตั้ง draft=true → ไม่ถูกอ่านข้างล่าง
+      late http.Response res;
+      try {
+        res = await _api.postJson(ApiEndpoints.plots, {
+          'id': id,
+          'name': name,
+          'variety': variety,
+          // Officer saves the plot for the picked farmer; farmers
+          // omit it and the backend uses their own account.
+          'farmerId': ?farmerId,
+          'productionYear': ?productionYear,
+          'officerName': ?officerName,
+          'project': ?project,
+          'caneGroup': ?caneGroup,
+          'zone': ?zone,
+          'province': ?province,
+          'district': ?district,
+          'subdistrict': ?subdistrict,
+          'village': ?village,
+          'rootNo': ?rootNo,
+          'sequenceNo': ?sequenceNo,
+          'prevPlotNo': ?prevPlotNo,
+          'caneType': ?caneType,
+          'caneVariety': ?caneVariety,
+          'ownership': ?ownership,
+          'terrain': ?terrain,
+          'hasLoss': ?hasLoss,
+          'lossRai': ?double.tryParse(lossRai ?? ''),
+          'targetYield': ?double.tryParse(targetYield ?? ''),
+          'note': ?note,
+          'survey': ?survey,
+          if (survey == null)
+            'points': [
+              for (final p in points)
+                {'latitude': p.latitude, 'longitude': p.longitude},
+            ],
+        });
+      } on TransportException {
+        // เน็ตหลุด/timeout กลางส่ง — ฟอร์มกับขอบที่กรอกมาต้องไม่
+        // หาย: fallback เซฟเป็นร่างในเครื่อง (user ยืนยันส่งใหม่
+        // จากหน้าร่างได้) — server ตอบกลับมาแล้ว (4xx/5xx) ยัง
+        // throw เหมือนเดิมเพราะเป็น rejection ไม่ใช่ transport
+        draft = true;
       }
-      return Parcel.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      if (!draft) {
+        if (res.statusCode >= 300) {
+          throw Exception('บันทึกแปลงไม่สำเร็จ: ${_errorDetail(res)}');
+        }
+        return Parcel.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      }
     }
     // รูปจาก image_picker อยู่ใน temp cache — ระบบล้างได้ทุกเมื่อ
     // draft เก็บแค่ path เลยต้อง copy ไป documents ของแอปก่อน
-    final storedPhotos = [for (final p in photos) await _persistPhoto(p)];
+    final storedPhotos = [for (final p in photos) await _local.persistPhoto(p)];
     final local = Parcel(
       // microseconds + counter — บันทึก 2 ครั้งใน ms เดียวกันไม่ชน id
       // (id ชน = SharedPreferences ทับกัน ร่างหาย)
@@ -808,7 +1029,8 @@ class ParcelService {
       savedAt: draft ? DateTime.now() : null,
       // เก็บ payload ฟอร์มครบไว้ใน meta — หน้าฉบับร่างใช้แสดง +
       // replay เป็น POST จริงตอน "ยืนยัน" / prefill ตอน "แก้ไข"
-      meta: {
+      meta: ParcelMeta({
+        'clientId': id,
         'productionYear': ?productionYear,
         'officerName': ?officerName,
         'project': ?project,
@@ -834,15 +1056,15 @@ class ParcelService {
         'survey': ?survey,
         // path รูปถ่ายตอนบันทึก — หน้าร่างใช้แสดง + ฟอร์ม prefill
         if (storedPhotos.isNotEmpty) 'photos': storedPhotos,
-      },
+      }),
     );
-    if (draft) await _saveDraft(local);
+    if (draft) await _local.saveDraft(local);
     return local;
   }
 
   /// อัปเดต meta ของแปลง — PATCH /plots/:id คืน detail ล่าสุด
   /// (ใช้หน้า "แก้ไข รูท & ลำดับ" เป็นหลัก)
-  Future<Map<String, dynamic>?> updateParcelMeta(
+  Future<PlotDetail?> updateParcelMeta(
     String id, {
     required int version,
     String? rootNo,
@@ -863,7 +1085,10 @@ class ParcelService {
     String? note,
   }) async {
     if (!ApiConfig.enabled || _api == null) return null;
-    final res = await _api.patchJson(ApiEndpoints.plot(id), {
+    // ส่งคิวที่ค้างก่อน — รักษาลำดับการแก้ไขต่อแปลง
+    // (transport error ภายใน flush ถูกกลืน — คิวค้างต่อ)
+    await flushPendingEdits();
+    final body = <String, Object?>{
       'version': version,
       'rootNo': ?rootNo,
       'sequenceNo': ?sequenceNo,
@@ -881,18 +1106,343 @@ class ParcelService {
       'lossRai': ?double.tryParse(lossRai ?? ''),
       'targetYield': ?double.tryParse(targetYield ?? ''),
       'note': ?note,
-    });
+    };
+    http.Response res;
+    try {
+      // _send throw เฉพาะข้อผิดพลาดชั้น transport (timeout/socket)
+      // — error จาก server กลับมาเป็น Response ปกติ ไม่เข้า catch
+      res = await _api.patchJson(ApiEndpoints.plot(id), body);
+    } catch (_) {
+      // เน็ตขาด: เก็บไว้ในคิวส่งใหม่เมื่อออนไลน์ ข้อมูลไม่หาย
+      await _queuePendingEdit(id, body);
+      throw const PendingEditQueued();
+    }
     if (res.statusCode == 200) {
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      final j = jsonDecode(res.body);
+      return j is Map<String, dynamic> ? PlotDetail.of(j) : null;
+    }
+    // version ที่ส่ง stale (มีคนแก้แปลงระหว่างเปิดหน้า) — server
+    // ตอบ 409 พร้อม detail ปัจจุบันใน `current` ลองอีกครั้งด้วย
+    // version สด เหมือนที่คิวออฟไลน์ทำใน _flushPending
+    if (res.statusCode == 409) {
+      try {
+        final j = jsonDecode(res.body);
+        final fresh = j is Map ? j['current'] : null;
+        final v = fresh is Map ? fresh['version'] : null;
+        if (j is Map && j['code'] == 'VERSION_CONFLICT' && v is int) {
+          body['version'] = v;
+          res = await _api.patchJson(ApiEndpoints.plot(id), body);
+          if (res.statusCode == 200) {
+            final j2 = jsonDecode(res.body);
+            return j2 is Map<String, dynamic> ? PlotDetail.of(j2) : null;
+          }
+        }
+      } catch (_) {
+        // เน็ตหลุดระหว่าง retry — เข้าคิวเหมือน transport error
+        await _queuePendingEdit(id, body);
+        throw const PendingEditQueued();
+      }
     }
     throw Exception('บันทึกไม่สำเร็จ: ${_errorDetail(res)}');
   }
 
+  /// โยนเมื่อ PATCH ถูกเก็บเข้าคิวเพราะออฟไลน์ — caller แสดง
+  /// "บันทึกไว้ในเครื่อง" แทน error
+
+  // ---- คิว PATCH ที่ค้างเพราะออฟไลน์ — retry เมื่อเน็ตกลับ ----
+
+  /// เก็บงานค้างส่งไว้ภายหลัง — แปลงเดียวกัน+kind เดียวกัน merge
+  /// เป็น entry เดียวโดยรวมฟิลด์ของทุกรอบที่คิวไว้ (ค่าใหม่ชนะต่อ
+  /// ฟิลด์) — ถ้าทับทั้ง body การแก้คนละฟิลด์ 2 รอบจะเหลือแค่รอบ
+  /// สุดท้าย; kind 'patch' = PATCH /plots/:id, ส่วน 'riskPoint' /
+  /// 'cut' / 'confirm' / 'project' = PUT ไป path ย่อยของแปลง
+  /// (ค่าเก่าที่ไม่มี kind = patch)
+  Future<void> _queuePendingEdit(
+    String id,
+    Map<String, Object?> body, {
+    String kind = 'patch',
+  }) => _local.updatePendingEdits((items) async {
+    bool same(Map<String, dynamic> e) {
+      if (e['plotId'] != id || '${e['kind'] ?? 'patch'}' != kind) {
+        return false;
+      }
+      // คำขอแต่ละใบ = entry แยก — ห้าม merge (ส่งคำขอ2 รอบคือ
+      // 2 ใบอนุมัติ ไม่ใช่ upsert; merge จะกลืนใบแรกหาย)
+      if (kind == 'plotRequest') return false;
+      // คิวลบกิจกรรม — คนละ activityId = คนละรายการ ห้ามรวม
+      // (ลบ 2 กิจกรรมของแปลงเดียวแล้ว merge จะเหลือแค่ตัวท้าย)
+      if (kind == 'activityDelete') {
+        final eb = e['body'];
+        return eb is Map && '${eb['activityId']}' == '${body['activityId']}';
+      }
+      return true;
+    }
+
+    // merge เฉพาะ patch (partial update) — kind ที่ส่ง body เต็ม
+    // ชุดแบบ upsert (riskPoint) ต้องทับทั้งก้อน ไม่งั้นฟิลด์ที่
+    // ผู้ใช้ลบออกในรอบใหม่จะติดกลับมาจากค่าที่คิวไว้ก่อนหน้า
+    final prev = kind == 'patch'
+        ? items
+              .where(same)
+              .map((e) => e['body'])
+              .whereType<Map>()
+              .fold<Map<String, Object?>>(
+                {},
+                (acc, b) => acc..addAll(Map<String, Object?>.from(b)),
+              )
+        : const <String, Object?>{};
+    items.removeWhere(same);
+    items.add({
+      'plotId': id,
+      'kind': kind,
+      'body': {...prev, ...body},
+      'queuedAt': DateTime.now().toIso8601String(),
+    });
+  });
+
+  /// ลองส่งคิวค้างทั้งหมดตามลำดับ — หยุดเมื่อเจอ transport error
+  /// (ยังออฟไลน์อยู่ คิวที่เหลือค้างไว้รอรอบหน้า); 4xx/5xx จาก
+  /// server = รายการนั้นใช้ไม่ได้แล้ว ตัดทิ้งไม่ให้ติดค้างนิรันดร์
+  /// แต่บันทึกไว้ใน failed list ไม่ให้ข้อมูลที่ผู้ใช้แก้หายเงียบๆ
+  Future<void> flushPendingEdits() async {
+    // PATCH ต่อเนื่องใช้เวลานานได้ (30s timeout × N รายการ) — ยิง
+    // network นอก _serialized write lock เดี๋ยว save อื่น (ร่าง/
+    // รูป/จุดเสี่ยง) ค้างตามคิว; กัน flush ซ้อนด้วย flag — snapshot
+    // เดียวกันส่งซ้ำ = PATCH เดิม idempotent แต่เสียเวลาเปล่า
+    if (!ApiConfig.enabled || _api == null) return;
+    // เรียกซ้อนตอนกำลัง flush (เช่น retryFailedEdit/auto-flush
+    // จาก PATCH ที่ล้มพร้อมกัน) — entry ใหม่เข้าคิวหลัง snapshot
+    // ไปแล้ว ถ้า return เงียบจะไม่ได้ส่งจนกว่าจะมี trigger รอบ
+    // หน้า (อาจไม่มีเลย) → ทำเครื่องหมายวนรอบใหม่แทน
+    if (_flushing) {
+      _flushAgain = true;
+      return;
+    }
+    _flushing = true;
+    try {
+      do {
+        _flushAgain = false;
+        await _flushPending();
+      } while (_flushAgain);
+    } finally {
+      _flushing = false;
+    }
+  }
+
+  bool _flushing = false;
+  bool _flushAgain = false;
+
+  Future<void> _flushPending() async {
+    final api = _api;
+    if (api == null) return;
+    // snapshot คิวออกมาก่อน — entry ที่เข้ามาระหว่างยิงจะไม่โดนจับ
+    // (queuedAt ใหม่เสมอ removeWhere ไม่ชน)
+    final snapshot = await _local.loadPendingEdits();
+    final failed = <Map<String, dynamic>>[];
+    final sentKeys = <String>{}, droppedKeys = <String>{};
+    String keyOf(Map<String, dynamic> e) => '${e['plotId']}|${e['queuedAt']}';
+    for (final e in snapshot) {
+      final key = keyOf(e);
+      // entry เสีย (body ไม่ใช่ Map) — ส่งต่อไม่ได้ตลอดกาล ตัดทิ้ง
+      // ไม่งั้นตัวเสียตัวเดียวขวางคิวตัวหลังทั้งหมด (catch→break)
+      final rawBody = e['body'];
+      if (rawBody is! Map) {
+        droppedKeys.add(key);
+        continue;
+      }
+      final plotId = '${e['plotId']}';
+      // kind บอกว่าส่งไป endpoint ไหน — entry เก่า (ก่อนมี field
+      // นี้) ถือเป็น patch เสมอ
+      final kind = '${e['kind'] ?? 'patch'}';
+      final body = Map<String, Object?>.from(rawBody);
+      http.Response res;
+      try {
+        // kind → endpoint: 'patch' = PATCH /plots/:id ส่วน kind
+        // upsert ทั้งหลายใช้ PUT ไป path ย่อยของแปลงเดียวกัน
+        res = switch (kind) {
+          'riskPoint' => await api.putJson(
+            '${ApiEndpoints.plot(plotId)}/risk-point',
+            body,
+          ),
+          'cut' => await api.putJson('${ApiEndpoints.plot(plotId)}/cut', body),
+          'confirm' => await api.putJson(
+            '${ApiEndpoints.plot(plotId)}/confirm',
+            body,
+          ),
+          'project' => await api.putJson(
+            '${ApiEndpoints.plot(plotId)}/project',
+            body,
+          ),
+          'activityDelete' => await api.delJson(_activityDeletePath(body)),
+          'plotRequest' => await api.postJson(
+            '${ApiEndpoints.plot(plotId)}/requests',
+            body,
+          ),
+          _ => await api.patchJson(ApiEndpoints.plot(plotId), body),
+        };
+      } catch (_) {
+        // transport error — ยังออฟไลน์ เก็บตัวนี้+ที่เหลือไว้แล้วหยุด
+        break;
+      }
+      // version ที่คิวไว้ตอนลบอาจ stale — 409 พร้อม `current`
+      // → ดึง version สดลองลบอีกครั้งเดียวเหมือน patch
+      if (kind == 'activityDelete' && res.statusCode == 409) {
+        try {
+          final j = jsonDecode(res.body);
+          final cur = j is Map ? j['current'] : null;
+          final fresh = cur is Map ? toIntOrNull(cur['version']) : null;
+          if (j is Map && j['code'] == 'VERSION_CONFLICT' && fresh != null) {
+            body['version'] = fresh;
+            res = await api.delJson(_activityDeletePath(body));
+          }
+        } catch (_) {
+          break;
+        }
+      }
+      // ไม่มีบน server อยู่แล้ว (ถูกลบไปก่อน) = เป้าหมายของ
+      // การลบสำเร็จแล้ว ไม่นับเป็น fail
+      if (kind == 'activityDelete' && res.statusCode == 404) {
+        sentKeys.add(key);
+        continue;
+      }
+      // version ที่คิวไว้ตั้งแต่ตอนแก้อาจ stale — server ตอบ 409
+      // VERSION_CONFLICT พร้อมรายละเอียดปัจจุบันใน `current`
+      // ดึง version สดแล้วส่งซ้ำครั้งเดียว แทนที่จะทิ้งการแก้ไข
+      // ที่ผู้ใช้ตั้งใจไว้ (แก้ไข offline ชนะตามลำดับคิว)
+      // (riskPoint ไม่มี version — upsert ไม่ชนกันอยู่แล้ว)
+      if (kind == 'patch' && res.statusCode == 409) {
+        try {
+          final j = jsonDecode(res.body);
+          final cur = j is Map ? j['current'] : null;
+          final fresh = cur is Map ? cur['version'] : null;
+          if (j is Map && j['code'] == 'VERSION_CONFLICT' && fresh is int) {
+            body['version'] = fresh;
+            res = await api.patchJson(ApiEndpoints.plot(plotId), body);
+          }
+        } catch (_) {
+          // เน็ตหลุดระหว่าง retry — คิวไว้เหมือน transport error
+          break;
+        }
+      }
+      // DELETE คืน 204 / คำขอคืน 201 — นับ 2xx ทุกตัวเป็นสำเร็จ
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        sentKeys.add(key);
+        continue;
+      }
+      // 401/403 = session ยังไม่พร้อม (token ค้าง/หมดอายุ) ไม่ใช่
+      // การปฏิเสธจริง — คิงไว้ส่งรอบหน้าเหมือน transport error
+      if (res.statusCode == 401 || res.statusCode == 403) break;
+      // server ปฏิเสธจริงๆ (หลัง retry แล้วยังไม่ผ่าน / 4xx-5xx
+      // อื่น) — ตัดออกจากคิวแต่จดไว้ใน failed list พร้อมสาเหตุ
+      // + ข้อความ error จริงจาก server (zod details ฯลฯ) ให้
+      // ผู้ใช้/support ดูว่าผิดอะไร
+      failed.add({
+        'plotId': plotId,
+        'kind': kind,
+        'body': body,
+        'status': res.statusCode,
+        'detail': _errorDetail(res),
+        'queuedAt': e['queuedAt'],
+      });
+      droppedKeys.add(key);
+    }
+    // apply การลบใน write lock — เฉพาะ entry ที่ snapshot เห็น
+    // (plotId|queuedAt ตรง); entry ใหม่ที่ merge/เพิ่มระหว่าง
+    // ยิงจะรอดและถูกส่งรอบหน้า
+    if (sentKeys.isNotEmpty || droppedKeys.isNotEmpty) {
+      await _local.updatePendingEdits((items) async {
+        items.removeWhere((e) {
+          final k = keyOf(e);
+          return sentKeys.contains(k) || droppedKeys.contains(k);
+        });
+      });
+    }
+    // เขียน failed หลังจบ transform — recordFailedEdit ใช้ write
+    // queue เดียวกัน เรียกซ้อนข้างใน updatePendingEdits จะ deadlock
+    for (final f in failed) {
+      try {
+        await _local.recordFailedEdit(f);
+      } catch (_) {}
+    }
+  }
+
+  /// การแก้ไขที่ server ปฏิเสธตอนส่งคิว — expose ให้ layer บน
+  /// แจ้งผู้ใช้ได้ (เช่น badge ในหน้าเมนู) ไม่ให้หายเงียบ
+  Future<List<FailedEditRecord>> loadFailedEdits() async {
+    final items = await _local.loadFailedEdits();
+    // เติมชื่อแปลงจริงให้รายการที่ยังไม่มี — entry เก็บแค่ plotId
+    // (cuid) ดูยาก; ดึง detail ครั้งเดียวแล้วเขียนกลับไว้เลย
+    // รอบหน้าไม่ต้องยิงซ้ำ; ออฟไลน์/หาไม่เจอ → view fallback
+    // โชว์ plotId เหมือนเดิม
+    var dirty = false;
+    for (final e in items) {
+      if (e['plotName'] != null) continue;
+      final d = await fetchParcelDetail('${e['plotId']}');
+      final rawName = d?.name ?? '';
+      final name = rawName.replaceAll(RegExp(r'\s+#\S+$'), '');
+      if (name.isNotEmpty) {
+        e['plotName'] = name;
+        // เลขแปลง — meta.sequenceNo ก่อน ไม่มีก็เอา #NNN
+        // ท้ายชื่อดิบ
+        final no = d?.meta?.str('sequenceNo') ?? '';
+        final tail = RegExp(r'#(\S+)$').firstMatch(rawName)?.group(1) ?? '';
+        final plotNo = no.isNotEmpty ? no : tail;
+        if (plotNo.isNotEmpty) e['plotNo'] = plotNo;
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      await _local.updateFailedEdits((current) async {
+        for (final e in items) {
+          final i = current.indexWhere((c) => _sameFailedEdit(c, e));
+          if (i >= 0 && current[i]['plotName'] == null) {
+            current[i]['plotName'] = e['plotName'];
+            current[i]['plotNo'] = e['plotNo'];
+          }
+        }
+      });
+    }
+    return [for (final m in items) FailedEditRecord(m)];
+  }
+
+  /// ส่งรายการที่โดนปฏิเสธเข้าคิวใหม่ — ค่าที่ผู้ใช้แก้ยังอยู่
+  /// ครบใน body; flush จะ retry ด้วย version สดเองถ้ายัง stale
+  /// (เดิม version ค้างเก่า → 409 → ระบบดึง current ลองอีกครั้ง)
+  Future<void> retryFailedEdit(FailedEditRecord entry) async {
+    final plotId = entry.plotId ?? '';
+    final body = entry.body;
+    if (plotId.isEmpty || body == null) {
+      throw Exception('ข้อมูลรายการเสีย ส่งใหม่ไม่ได้');
+    }
+    await _queuePendingEdit(
+      plotId,
+      Map<String, Object?>.from(body),
+      kind: entry.kind ?? 'patch',
+    );
+    await _local.updateFailedEdits((items) async {
+      items.removeWhere((e) => _sameFailedEdit(e, entry.raw));
+    });
+    await flushPendingEdits();
+  }
+
+  /// ทิ้งรายการเดียว — ผู้ใช้ยืนยันแล้วว่าไม่เอาค่าที่เคยแก้
+  Future<void> discardFailedEdit(FailedEditRecord entry) =>
+      _local.updateFailedEdits((items) async {
+        items.removeWhere((e) => _sameFailedEdit(e, entry.raw));
+      });
+
+  /// ทิ้งทั้งหมด — ปุ่ม "ล้างรายการ" ในหน้าแจ้งเตือน
+  Future<void> discardAllFailedEdits() => _local.clearFailedEdits();
+
+  /// เทียบ entry ด้วย plotId+queuedAt — body อาจถูก merge/แก้
+  /// ตอน retry เลยเทียบทั้ง object ไม่ได้
+  static bool _sameFailedEdit(Map<String, dynamic> a, Map b) =>
+      '${a['plotId']}' == '${b['plotId']}' &&
+      '${a['queuedAt']}' == '${b['queuedAt']}';
+
   /// ส่งคำขออัปเดตแปลง (เมนู ⋮ → คำขอ1/2/กลุ่ม) —
   /// `POST /plots/:id/requests` body = {kind, value?, ...fields}
-  /// TODO(backend): endpoint ยังไม่มี — shape ตาม
-  /// docs/API_CONTRACT.md; ตอนนี้ call แล้วจะเจอ 404 โชว์บน UI
-  /// ซื่อสัตย์ เมื่อ backend เขียนเสร็จใช้ได้ทันที ไม่ต้องแก้แอป
+  /// (backend เก็บ payload ดิบ — field เสริมเข้า payload ตรงๆ)
   /// คืน status ที่ backend บันทึกจริง (เช่น "รออนุมัติ") ให้ UI แจ้งผู้ใช้
   Future<String> submitPlotRequest(
     String id, {
@@ -900,16 +1450,45 @@ class ParcelService {
     String? value,
     Map<String, String?>? fields,
   }) async {
-    if (!ApiConfig.enabled || _api == null) {
-      throw Exception('ออฟไลน์อยู่ — ส่งคำขอไม่ได้');
-    }
-    final res = await _api.postJson('${ApiEndpoints.plot(id)}/requests', {
+    final body = <String, Object?>{
       'kind': kind,
       'value': ?value,
       if (fields != null)
         for (final e in fields.entries)
           if (e.value != null) e.key: e.value,
-    });
+    };
+    // mock mode (ปิด backend ตั้งใจ) — เพิ่มเข้า list คำขอปลอม
+    // ให้หน้าอนุมัติเห็นของที่เพิ่งส่งทันที
+    if (!ApiConfig.enabled) {
+      final p = _mockParcels.where((x) => x.id == id).firstOrNull;
+      _mockPlotRequests.insert(
+        0,
+        PlotRequestEntry(
+          id: 'req-local-${DateTime.now().microsecondsSinceEpoch}',
+          plotId: id,
+          plotName: p?.name ?? 'แปลง $id',
+          kind: kind,
+          payload: Map<String, dynamic>.from(body)..remove('kind'),
+          status: 'รออนุมัติ',
+          createdAt: DateTime.now(),
+          points: p?.points ?? const [],
+        ),
+      );
+      return 'รออนุมัติ';
+    }
+    // ออฟไลน์/เน็ตหลุดกลางส่ง — เข้าคิวส่งอัตโนมัติเมื่อเน็ตกลับ
+    // เหมือนคิว PATCH/กิจกรรม (flushPendingEdits kind 'plotRequest')
+    if (_api == null) {
+      await _queuePendingEdit(id, body, kind: 'plotRequest');
+      throw const PendingEditQueued();
+    }
+    http.Response res;
+    try {
+      res = await _api.postJson('${ApiEndpoints.plot(id)}/requests', body);
+    } on TransportException {
+      await _queuePendingEdit(id, body, kind: 'plotRequest');
+      throw const PendingEditQueued();
+    }
     if (res.statusCode != 200 && res.statusCode != 201) {
       throw Exception('ส่งคำขอไม่สำเร็จ: ${_errorDetail(res)}');
     }
@@ -920,10 +1499,99 @@ class ParcelService {
     return 'รออนุมัติ';
   }
 
+  /// ตัดสินคำขอ — `PATCH /plot-requests/:id` `{status}` (เฉพาะ
+  /// OFFICER; backend กัน 409 "ตัดสินไปแล้ว" ถ้าคำขอถูกตัดสิน)
+  /// คืนสถานะใหม่จาก backend หรือค่าที่ส่งถ้า parse ไม่ได้
+  Future<String> updateRequestStatus(String requestId, String status) async {
+    // mock mode — อัปเดตคำขอปลอมใน memory ให้หน้าอนุมัติเห็นผล
+    if (!ApiConfig.enabled) {
+      final i = _mockPlotRequests.indexWhere((r) => r.id == requestId);
+      if (i >= 0) {
+        final r = _mockPlotRequests[i];
+        _mockPlotRequests[i] = PlotRequestEntry(
+          id: r.id,
+          plotId: r.plotId,
+          plotName: r.plotName,
+          kind: r.kind,
+          status: status,
+          createdAt: r.createdAt,
+          productionYear: r.productionYear,
+          requester: r.requester,
+          farmerName: r.farmerName,
+          areaSqm: r.areaSqm,
+          payload: r.payload,
+          points: r.points,
+        );
+      }
+      return status;
+    }
+    if (_api == null) {
+      throw Exception('ออฟไลน์อยู่ — ตัดสินคำขอไม่ได้');
+    }
+    final res = await _api.patchJson(
+      '${ApiEndpoints.plotRequests}/$requestId',
+      {'status': status},
+    );
+    if (res.statusCode != 200) {
+      throw Exception('ตัดสินคำขอไม่สำเร็จ: ${_errorDetail(res)}');
+    }
+    try {
+      final s = jsonDecode(res.body)['status'];
+      if (s is String && s.isNotEmpty) return s;
+    } catch (_) {}
+    return status;
+  }
+
+  /// แจ้งเตือนของผู้ใช้ — `GET /notifications` คืน
+  /// `{unread, items:[{id,title,body,createdAt ISO,read}]}`;
+  /// badge sync จาก `unread` ของ server ไม่นับเอง (items ตัดที่
+  /// 50 แต่ unread คือ count จริง)
+  Future<({int unread, List<Map<String, dynamic>> items})>
+  fetchNotifications() async {
+    // mock mode — แจ้งเตือนปลอม + นับ unread จาก flag จริง
+    if (!ApiConfig.enabled) {
+      return (
+        unread: _mockNotifications.where((n) => n['read'] != true).length,
+        items: _mockNotifications,
+      );
+    }
+    if (_api == null) {
+      throw Exception('ออฟไลน์อยู่ — โหลดแจ้งเตือนไม่ได้');
+    }
+    final res = await _api.get(ApiEndpoints.notifications);
+    if (res.statusCode != 200) {
+      throw Exception('โหลดแจ้งเตือนไม่สำเร็จ: ${_errorDetail(res)}');
+    }
+    final decoded = jsonDecode(res.body);
+    final items = decoded is Map && decoded['items'] is List
+        ? [
+            for (final x in decoded['items'] as List)
+              if (x is Map) Map<String, dynamic>.from(x),
+          ]
+        : <Map<String, dynamic>>[];
+    return (
+      unread: decoded is Map ? toIntOrNull(decoded['unread']) ?? 0 : 0,
+      items: items,
+    );
+  }
+
+  /// ทำเครื่องหมายอ่านแล้วทั้งหมด — `POST /notifications/read`
+  /// best-effort: พลาดแค่เงียบไว้ badge จะกลับมารอบโหลดหน้า
+  Future<void> markNotificationsRead() async {
+    if (!ApiConfig.enabled) {
+      for (final n in _mockNotifications) {
+        n['read'] = true;
+      }
+      return;
+    }
+    if (_api == null) return;
+    try {
+      await _api.postJson(ApiEndpoints.notificationsRead, const {});
+    } catch (_) {}
+  }
+
   /// ดาวน์โหลด/อัปเดตข้อมูลจุดเสี่ยงภัยพิบัติล่าสุด — GET /risk-points
-  /// แล้ว merge เข้า local store ([_riskKey]) ตาม plotId — เดิมเขียน
-  /// ลง key 'risk_points' ซึ่งไม่มีใครอ่าน เลยเหมือนไม่เคยโหลด
-  /// TODO(backend): endpoint ยังไม่มี — ตอนนี้จะเจอ 404 โชว์ซื่อสัตย์
+  /// แล้ว merge เข้า local store ตาม plotId
   Future<int> downloadRiskPoints() async {
     if (!ApiConfig.enabled || _api == null) {
       throw Exception('ออฟไลน์อยู่ — ดาวน์โหลดไม่ได้');
@@ -935,22 +1603,26 @@ class ParcelService {
     final body = jsonDecode(res.body);
     final list = body is List
         ? body
-        : (body as Map<String, dynamic>)['items'] as List? ?? const [];
-    // upsert ทีละแปลง — จุดเสี่ยงของแปลงนั้นถูกแทนด้วยข้อมูลใหม่
-    final items = await _loadRiskPoints();
-    var merged = 0;
-    for (final x in list) {
-      if (x is! Map) continue;
-      final item = Map<String, dynamic>.from(x);
-      final plotId = '${item['plotId'] ?? ''}';
-      if (plotId.isEmpty) continue;
-      items.removeWhere((r) => r['plotId'] == plotId);
-      items.add(item);
-      merged++;
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_riskKey, jsonEncode(items));
-    return merged;
+        : body is Map
+        ? body['items'] is List
+              ? body['items'] as List
+              : const []
+        : const [];
+    // upsert ทีละแปลงภายใต้ write queue เดียว — merge นอก queue
+    // จะทับจุดที่ผู้ใช้เพิ่งบันทึกระหว่างโหลดกับเขียนหายเงียบ
+    return _local.updateRiskPoints((items) async {
+      var merged = 0;
+      for (final x in list) {
+        if (x is! Map) continue;
+        final item = Map<String, dynamic>.from(x);
+        final plotId = '${item['plotId'] ?? ''}';
+        if (plotId.isEmpty) continue;
+        items.removeWhere((r) => r['plotId'] == plotId);
+        items.add(item);
+        merged++;
+      }
+      return merged;
+    });
   }
 
   /// Extension officers for the caretaker dropdown.
@@ -961,7 +1633,14 @@ class ParcelService {
       try {
         final res = await _api.get(ApiEndpoints.officers);
         if (res.statusCode == 200) {
-          final items = jsonDecode(res.body)['items'] as List;
+          final body = jsonDecode(res.body);
+          final items = body is List
+              ? body
+              : body is Map
+              ? body['items'] is List
+                    ? body['items'] as List
+                    : const []
+              : const [];
           // item ที่ไม่มี displayName ข้ามไป ไม่ล้มทั้ง list
           return [
             for (final j in items)
@@ -975,6 +1654,8 @@ class ParcelService {
         rethrow;
       }
     }
+    // mock mode — นักส่งเสริมปลอมให้ dropdown ใน dev มีของเลือก
+    if (!ApiConfig.enabled) return _mockOfficers;
     return const [];
   }
 
@@ -985,13 +1666,21 @@ class ParcelService {
       try {
         final res = await _api.get(ApiEndpoints.farmers);
         if (res.statusCode == 200) {
-          final items = jsonDecode(res.body)['items'] as List;
+          final body = jsonDecode(res.body);
+          final items = body is List
+              ? body
+              : body is Map
+              ? body['items'] is List
+                    ? body['items'] as List
+                    : const []
+              : const [];
           return [
             for (final j in items)
-              FarmerRef(
-                id: '${j['id']}',
-                name: '${j['displayName'] ?? j['username']}',
-              ),
+              if (j is Map)
+                FarmerRef(
+                  id: '${j['id']}',
+                  name: '${j['displayName'] ?? j['username']}',
+                ),
           ];
         }
         throw Exception('GET /farmers → ${res.statusCode}');
@@ -1000,16 +1689,61 @@ class ParcelService {
         rethrow;
       }
     }
+    // mock mode — ชาวไร่ปลอมให้ picker "ชาวไร่คนใหม่" ใช้ได้ใน dev
+    if (!ApiConfig.enabled) return _mockFarmers;
     return const [];
   }
 
   /// All picker option lists for the save form — master data served
   /// by the backend (`GET /meta/options`).
-  Future<FormOptions> fetchOptions() async {
+  /// master options เปลี่ยนน้อยมาก — cache future เดียวกันทั้งเซสชัน
+  /// (endpoint ดึง prevPlots หลักหมื่นแถว ยิงซ้ำทุก sheet ช้า ~4 วิ);
+  /// ล้มเหลวล้าง cache ให้ retry รอบหน้าได้
+  Future<FormOptions>? _optionsCache;
+
+  Future<FormOptions> fetchOptions() {
+    return _optionsCache ??= _loadOptions().catchError((e) {
+      _optionsCache = null;
+      throw e;
+    });
+  }
+
+  /// stale-while-revalidate — มี cache ในเครื่อง → คืนของเก่าทันที
+  /// แล้วยิง remote อัปเดต memory+disk เบื้องหลัง (options ของจริง
+  /// แทบไม่เปลี่ยน ผู้ใช้ไม่ต้องรอ endpoint หนักทุก sheet)
+  Future<FormOptions> _loadOptions() async {
+    // mock mode — options ปลอมให้ sheet ทั้งหมดเลือกได้ใน dev
+    if (!ApiConfig.enabled) return _mockOptions;
+    if (_api == null) return const FormOptions();
+    final disk = await _local.readMetaOptions();
+    if (disk != null) {
+      try {
+        final cached = FormOptions.fromJson(
+          jsonDecode(disk) as Map<String, dynamic>,
+        );
+        unawaited(_refreshOptions());
+        return cached;
+      } catch (_) {
+        // json cache เสีย — ทิ้งแล้วรอ remote ตามปกติ
+      }
+    }
+    return _fetchOptionsRemote();
+  }
+
+  /// ยิง remote แล้วแทนที่ memory cache — เรียกเบื้องหลังตอน stale
+  /// hit; พลาดเงียบได้ (ของเก่ายังใช้ต่อได้)
+  Future<void> _refreshOptions() async {
+    try {
+      _optionsCache = Future.value(await _fetchOptionsRemote());
+    } catch (_) {}
+  }
+
+  Future<FormOptions> _fetchOptionsRemote() async {
     if (ApiConfig.enabled && _api != null) {
       try {
         final res = await _api.get(ApiEndpoints.metaOptions);
         if (res.statusCode == 200) {
+          unawaited(_local.writeMetaOptions(res.body));
           return FormOptions.fromJson(
             jsonDecode(res.body) as Map<String, dynamic>,
           );
@@ -1025,17 +1759,44 @@ class ParcelService {
 
   /// คำขอแปลงทั้งหมดที่ผู้ใช้มองเห็น — `GET /plot-requests`
   /// (หน้าสถานะแปลง); ออฟไลน์คืน list ว่าง ไม่โยน
+  /// ตาม nextCursor จนหมด (backend ตัดหน้าละ ≤500)
   Future<List<PlotRequestEntry>> fetchPlotRequests() async {
-    if (!ApiConfig.enabled || _api == null) return const [];
-    final res = await _api.get(ApiEndpoints.plotRequests);
-    if (res.statusCode != 200) {
-      throw Exception('โหลดรายการคำขอไม่สำเร็จ: ${_errorDetail(res)}');
+    // mock mode — คำขอปลอมใน memory (อนุมัติ/ปฏิเสธบนเครื่องได้)
+    if (!ApiConfig.enabled) return List.of(_mockPlotRequests);
+    if (_api == null) return const [];
+    final out = <PlotRequestEntry>[];
+    String? cursor;
+    // เพดานรอบกันหน้าเพี้ยนวนไม่จบ — คำขอจริงไม่น่าเกินหลักพัน
+    for (var round = 0; round < 20; round++) {
+      final res = await _api.get(
+        cursor == null
+            ? ApiEndpoints.plotRequests
+            : '${ApiEndpoints.plotRequests}?cursor=${Uri.encodeQueryComponent(cursor)}',
+      );
+      if (res.statusCode != 200) {
+        throw Exception('โหลดรายการคำขอไม่สำเร็จ: ${_errorDetail(res)}');
+      }
+      final body = jsonDecode(res.body);
+      final items = body is List
+          ? body
+          : body is Map
+          ? body['items'] is List
+                ? body['items'] as List
+                : const []
+          : const [];
+      // item เสียตัวเดียวข้ามไป — ไม่ล้มทั้งหน้าคำขอ
+      for (final j in items) {
+        if (j is Map) {
+          try {
+            out.add(PlotRequestEntry.fromJson(Map<String, dynamic>.from(j)));
+          } catch (_) {}
+        }
+      }
+      final next = body is Map ? body['nextCursor']?.toString() : null;
+      if (next == null || next.isEmpty) break;
+      cursor = next;
     }
-    final items = jsonDecode(res.body)['items'] as List? ?? const [];
-    return [
-      for (final j in items)
-        PlotRequestEntry.fromJson(j as Map<String, dynamic>),
-    ];
+    return out;
   }
 }
 
@@ -1047,7 +1808,7 @@ typedef PlotPage = ({List<PlotListItem> items, String? nextCursor, int total});
 /// เฉพาะ String ข้ามได้ แล้วคืน Parcel[] กลับมา
 ParcelPage _parseParcelList(String body) {
   final j = jsonDecode(body) as Map<String, dynamic>;
-  final items = j['items'] as List;
+  final items = j['items'] is List ? j['items'] as List : const [];
   // item เสียตัวเดียวไม่ให้ล้มทั้งหมื่นแปลง — ข้ามแล้วไปต่อ
   final parsed = <Parcel>[];
   for (final x in items) {
@@ -1056,6 +1817,22 @@ ParcelPage _parseParcelList(String body) {
     } catch (_) {}
   }
   return (items: parsed, truncated: j['truncated'] == true);
+}
+
+/// โยนเมื่อ PATCH ถูกเก็บเข้าคิวเพราะออฟไลน์ — caller แสดง
+/// "บันทึกไว้ในเครื่อง" แทน error; ระบบส่งต่อเองเมื่อเน็ตกลับ
+class PendingEditQueued implements Exception {
+  const PendingEditQueued();
+}
+
+/// โยนเมื่อนำส่งกิจกรรมไม่ได้เพราะออฟไลน์/timeout — กิจกรรมถูก
+/// mark 'queued' ไว้ส่งอัตโนมัติเมื่อเน็ตกลับ caller แสดง
+/// "บันทึกไว้ส่งเมื่อออนไลน์" แทน error
+class ActivityQueued implements Exception {
+  const ActivityQueued();
+
+  @override
+  String toString() => 'ออฟไลน์อยู่ — บันทึกไว้ส่งอัตโนมัติเมื่อออนไลน์';
 }
 
 final _mockParcels = <Parcel>[
@@ -1079,4 +1856,122 @@ final _mockParcels = <Parcel>[
       LatLng(14.9932, 103.1152),
     ],
   ),
+];
+
+// ================================================================
+// Mock data สำหรับ dev — ใช้เมื่อ ApiConfig.enabled = false เท่านั้น
+// (แยกจาก "ออฟไลน์จริง" ที่ _api == null แต่ backend เปิดอยู่)
+// ================================================================
+
+/// ชาวไร่ปลอม — picker "ชาวไร่คนใหม่" ในคำขอ2 ใช้ได้ใน dev
+final _mockFarmers = <FarmerRef>[
+  const FarmerRef(id: 'f1', name: 'นายสมชาย ใจดี'),
+  const FarmerRef(id: 'f2', name: 'นางสาวมาลี รักไร่'),
+];
+
+/// นักส่งเสริมปลอม — dropdown officer ในฟอร์มบันทึก
+final _mockOfficers = <String>['นายวิชัย ส่งเสริม', 'นางสาวปราณี พัฒนา'];
+
+/// options ปลอม — sheet ทั้งหมด (คำขอ/จุดเสี่ยง/ยืนยัน/ตัด/โครงการ)
+/// เลือกได้ใน dev โดยไม่ต่อ backend
+const _mockOptions = FormOptions(
+  zones: ['เขต 1', 'เขต 2'],
+  productionYears: ['2568/69', '2569/70', '2570/71'],
+  caneGroups: ['กลุ่มบำรุง A', 'กลุ่มตัด B'],
+  caneTypes: ['อ้อยตอ', 'อ้อยตอน'],
+  caneVarieties: ['ลพ80-2', 'ขอนแก่น 3'],
+  ownerships: ['กรรมสิทธิ์', 'เช่า'],
+  terrains: ['ที่ราบ', 'ที่ลาด'],
+  lossOptions: ['น้ำท่วม', 'ไฟไหม้'],
+  plotStatuses: ['แปลงปกติ', 'แปลงเสียหาย'],
+  plotRequestTypes: ['เปลี่ยนชาวไร่', 'เปลี่ยนรหัสแปลง'],
+  parcelStatuses: ['รออนุมัติ', 'อนุมัติแล้ว', 'ปฏิเสธ'],
+  riskLevels: ['ภัยพิบัติ', 'โรคแมลง'],
+  confirmStatuses: ['ยืนยันแล้ว', 'แก้ไขแปลง'],
+  projectCriteria: [
+    (name: 'ขนาดแปลง', required: true, options: ['ไม่เกิน 10 ไร่']),
+    (name: 'ประเภทอ้อย', required: false, options: ['อ้อยตอ', 'อ้อยตอน']),
+  ],
+  cutStatuses: [
+    (code: 'ready', name: 'พร้อมตัด'),
+    (code: 'wait', name: 'ยังไม่พร้อม'),
+  ],
+);
+
+/// คำขอปลอม — หน้าอนุมัติเห็นและตัดสินได้บนเครื่อง (mutable:
+/// updateRequestStatus เขียนสถานะกลับเข้า list นี้ตรงๆ)
+final _mockPlotRequests = <PlotRequestEntry>[
+  PlotRequestEntry(
+    id: 'req-1',
+    plotId: 'p1',
+    plotName: 'แปลงอ้อย A (ตัวอย่าง)',
+    productionYear: '2569/70',
+    requester: 'นายสมชาย ใจดี',
+    farmerName: 'นายสมชาย ใจดี',
+    areaSqm: 4800,
+    kind: 'status',
+    payload: const {'value': 'แปลงเสียหาย', 'reason': 'น้ำท่วมหนัก'},
+    status: 'รออนุมัติ',
+    createdAt: DateTime(2026, 1, 20, 9, 30),
+    points: [
+      LatLng(14.9960, 103.1100),
+      LatLng(14.9980, 103.1100),
+      LatLng(14.9980, 103.1125),
+      LatLng(14.9960, 103.1125),
+    ],
+  ),
+  PlotRequestEntry(
+    id: 'req-2',
+    plotId: 'p2',
+    plotName: 'แปลงอ้อย B (ตัวอย่าง)',
+    productionYear: '2569/70',
+    requester: 'นางสาวมาลี รักไร่',
+    farmerName: 'นางสาวมาลี รักไร่',
+    areaSqm: 3200,
+    kind: 'edit',
+    payload: const {
+      'value': 'แก้ไขข้อมูลแปลง',
+      'newFarmer': 'นายสมชาย ใจดี',
+      'newZone': 'เขต 2',
+    },
+    status: 'รออนุมัติ',
+    createdAt: DateTime(2026, 1, 21, 14, 15),
+    points: [
+      LatLng(14.9930, 103.1130),
+      LatLng(14.9945, 103.1128),
+      LatLng(14.9950, 103.1150),
+      LatLng(14.9932, 103.1152),
+    ],
+  ),
+  PlotRequestEntry(
+    id: 'req-3',
+    plotId: 'p1',
+    plotName: 'แปลงอ้อย A (ตัวอย่าง)',
+    productionYear: '2569/70',
+    requester: 'นายสมชาย ใจดี',
+    kind: 'group',
+    payload: const {'harvestGroup': 'กลุ่มตัด B'},
+    status: 'รออนุมัติ',
+    createdAt: DateTime(2026, 1, 22, 8, 45),
+    points: const [],
+  ),
+];
+
+/// แจ้งเตือนปลอม — mutable: markNotificationsRead เคลียร์ read
+/// flag ให้ badge หายเหมือนของจริง
+final _mockNotifications = <Map<String, dynamic>>[
+  {
+    'id': 'n1',
+    'title': 'คำขอแปลงรออนุมัติ',
+    'body': 'มีคำขอเปลี่ยนสถานะ "แปลงอ้อย A (ตัวอย่าง)" รอตัดสิน',
+    'createdAt': DateTime(2026, 1, 22, 9, 0).toIso8601String(),
+    'read': false,
+  },
+  {
+    'id': 'n2',
+    'title': 'คำขอจัดกลุ่มใหม่',
+    'body': '"แปลงอ้อย A (ตัวอย่าง)" ขอเข้ากลุ่มตัด B',
+    'createdAt': DateTime(2026, 1, 21, 16, 30).toIso8601String(),
+    'read': false,
+  },
 ];

@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
@@ -6,7 +6,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
+import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/core/widgets/image_source_sheet.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/auth/viewmodels/auth_viewmodel.dart';
 
 /// แก้ไขโปรไฟล์ — avatar, email, phone. Values are collected and
@@ -44,16 +46,15 @@ class _EditProfileViewState extends State<EditProfileView> {
     if (source == null) return;
     // pickImage throw ได้ (already_active / camera busy บนบางเครื่อง)
     try {
-      final x = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 1024,
-      );
-      if (x != null) setState(() => _photo = x);
+      final x = await ImagePicker().pickImage(source: source, maxWidth: 1024);
+      if (x != null && mounted) setState(() => _photo = x);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
+      await showResultDialog(
         context,
-      ).showSnackBar(const SnackBar(content: Text('เลือกรูปไม่สำเร็จ')));
+        success: false,
+        title: 'เลือกรูปไม่สำเร็จ',
+      );
     }
   }
 
@@ -64,17 +65,74 @@ class _EditProfileViewState extends State<EditProfileView> {
       photoPath: _photo?.path,
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('บันทึกโปรไฟล์ในเครื่องแล้ว')),
+    await showResultDialog(
+      context,
+      success: true,
+      title: 'บันทึกโปรไฟล์ในเครื่องแล้ว',
     );
-    Navigator.pop(context);
+    if (mounted) Navigator.pop(context);
+  }
+
+  /// ช่องกรอก — label แยกเหนือช่อง (pattern เดียวกับหน้า
+  /// เปลี่ยนรหัสผ่าน) + icon นำหน้าในช่อง
+  Widget _field(
+    String label,
+    TextEditingController ctrl, {
+    required IconData icon,
+    TextInputType? keyboardType,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: ctrl,
+          keyboardType: keyboardType,
+          textAlign: TextAlign.start,
+          style: const TextStyle(
+            fontSize: 19,
+            fontWeight: FontWeight.bold,
+            color: Colors.black87,
+          ),
+          cursorColor: AppColors.gold,
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: Colors.grey.shade100,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 13,
+            ),
+            prefixIcon: Icon(icon),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: Colors.grey.shade300),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(
+                color: AppColors.gold,
+                width: 2,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthViewModel>().user;
     return Scaffold(
-      appBar: AppBar(title: const Text('แก้ไขโปรไฟล์')),
+      appBar: brrAppBar('แก้ไขโปรไฟล์'),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -90,10 +148,14 @@ class _EditProfileViewState extends State<EditProfileView> {
                       radius: 52,
                       backgroundColor: Colors.white,
                       backgroundImage: _photo != null
-                          ? FileImage(File(_photo!.path))
+                          ? appImageProvider(_photo!.path)
                           : (user?.photoPath != null
-                                ? FileImage(File(user!.photoPath!))
+                                ? appImageProvider(user!.photoPath!)
                                 : null),
+                      onBackgroundImageError:
+                          _photo != null || user?.photoPath != null
+                          ? (_, _) {}
+                          : null,
                       child: _photo == null && user?.photoPath == null
                           ? Text(
                               (user?.displayName.isNotEmpty == true
@@ -134,24 +196,18 @@ class _EditProfileViewState extends State<EditProfileView> {
             ),
           ),
           const SizedBox(height: 28),
-          TextFormField(
-            controller: _emailCtrl,
+          _field(
+            'อีเมล',
+            _emailCtrl,
+            icon: Iconsax.sms,
             keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(
-              labelText: 'อีเมล',
-              prefixIcon: Icon(Iconsax.sms),
-              border: OutlineInputBorder(),
-            ),
           ),
           const SizedBox(height: 16),
-          TextFormField(
-            controller: _phoneCtrl,
+          _field(
+            'เบอร์โทร',
+            _phoneCtrl,
+            icon: Iconsax.call,
             keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'เบอร์โทร',
-              prefixIcon: Icon(Iconsax.call),
-              border: OutlineInputBorder(),
-            ),
           ),
           const SizedBox(height: 32),
           SizedBox(

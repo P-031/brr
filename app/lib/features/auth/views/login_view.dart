@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:provider/provider.dart';
@@ -49,39 +51,74 @@ class _LoginViewState extends State<LoginView> {
   }
 
   InputDecoration _decoration({
-    required String label,
+    String? hint,
     required IconData icon,
     Widget? suffix,
     bool hasError = false,
   }) {
-    final error = Theme.of(context).colorScheme.error;
     return InputDecoration(
-      labelText: label,
-      prefixIcon: Icon(icon),
+      hintText: hint,
+      hintStyle: const TextStyle(
+        fontSize: 18,
+        color: Colors.black45,
+        fontWeight: FontWeight.w500,
+      ),
+      prefixIcon: Icon(icon, color: hasError ? Colors.redAccent : null),
       suffixIcon: suffix,
       filled: true,
       fillColor: Colors.white,
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide(
-          color: hasError ? error : Colors.black26,
-          width: hasError ? 2 : 1,
+          color: hasError ? Colors.redAccent : Colors.black45,
+          width: hasError ? 3 : 1.5,
         ),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.gold, width: 2.5),
+        borderSide: BorderSide(
+          color: hasError ? Colors.redAccent : AppColors.gold,
+          width: hasError ? 3 : 2.5,
+        ),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: error),
+        borderSide: const BorderSide(color: Colors.redAccent, width: 3),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.gold, width: 2.5),
+        borderSide: const BorderSide(color: Colors.redAccent, width: 3),
+      ),
+      errorStyle: const TextStyle(
+        fontSize: 15,
+        color: Colors.white,
+        fontWeight: FontWeight.w700,
+        shadows: [
+          Shadow(color: Colors.black87, blurRadius: 10, offset: Offset(0, 2)),
+          Shadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 1)),
+        ],
       ),
     );
   }
+
+  Widget _fieldLabel(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 17,
+          color: Colors.white,
+          fontWeight: FontWeight.bold,
+          shadows: [
+            Shadow(color: Colors.black87, blurRadius: 10, offset: Offset(0, 2)),
+            Shadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 1)),
+          ],
+        ),
+      ),
+    ),
+  );
 
   void _submit(AuthViewModel vm) {
     if (_formKey.currentState?.validate() ?? false) {
@@ -94,176 +131,276 @@ class _LoginViewState extends State<LoginView> {
     final vm = context.watch<AuthViewModel>();
     final scheme = Theme.of(context).colorScheme;
     return AuthScaffold(
-      child: Card(
-        elevation: 4,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.gold, width: 3),
-                  ),
-                  child: const CircleAvatar(
-                    radius: 40,
-                    backgroundColor: Colors.white,
-                    child: Icon(
-                      Iconsax.lock,
-                      size: 40,
-                      color: AppColors.green,
-                    ),
-                  ),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.6),
+            width: 1.5,
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Colors.black38,
+              blurRadius: 18,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: Card(
+              elevation: 0,
+              margin: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              color: Colors.white.withValues(alpha: 0.55),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 32,
+                  vertical: 40,
                 ),
-                const SizedBox(height: 24),
-                Text(
-                  'BRR',
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.green,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'เข้าสู่ระบบเพื่อใช้งานแอปพลิเคชัน',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 32),
-                if (vm.savedAccounts.isNotEmpty) ...[
-                  InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: vm.isBusy
-                        ? null
-                        : () async {
-                              final accounts = vm.savedAccounts;
-                              final i = await showOptionPopup(
-                                context,
-                                labels: [
-                                  for (final a in accounts)
-                                    '${a.displayName} (${a.username})',
-                                ],
-                              );
-                              if (i != null) {
-                                vm.signInWithSaved(accounts[i]);
-                              }
-                            },
-                    child: InputDecorator(
-                      decoration: _decoration(
-                        label:
-                            'เลือกบัญชีที่บันทึกไว้ (${vm.savedAccounts.length})',
-                        icon: Iconsax.people,
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 3),
+                        ),
+                        child: const CircleAvatar(
+                          radius: 40,
+                          backgroundColor: Colors.transparent,
+                          child: Icon(
+                            Iconsax.lock,
+                            size: 40,
+                            color: Colors.white,
+                          ),
+                        ),
                       ),
-                      child: const Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'แตะเพื่อเลือกบัญชี',
-                              style: TextStyle(
-                                fontSize: 16,
-                                color: Colors.black45,
+                      const SizedBox(height: 24),
+                      Text(
+                        'BRR',
+                        style: Theme.of(context).textTheme.headlineMedium
+                            ?.copyWith(
+                              fontSize: 40,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 2,
+                              color: AppColors.green,
+                              shadows: const [
+                                Shadow(color: Colors.white, blurRadius: 12),
+                                Shadow(color: Colors.white, blurRadius: 4),
+                              ],
+                            ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'เข้าสู่ระบบเพื่อใช้งานแอปพลิเคชัน',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              fontSize: 17,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              shadows: const [
+                                Shadow(
+                                  color: Colors.black87,
+                                  blurRadius: 10,
+                                  offset: Offset(0, 2),
+                                ),
+                                Shadow(
+                                  color: Colors.black54,
+                                  blurRadius: 4,
+                                  offset: Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 32),
+                      if (vm.savedAccounts.isNotEmpty) ...[
+                        _fieldLabel(
+                          'เลือกบัญชีที่บันทึกไว้ (${vm.savedAccounts.length})',
+                        ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: vm.isBusy
+                              ? null
+                              : () async {
+                                  final accounts = vm.savedAccounts;
+                                  final i = await showOptionPopup(
+                                    context,
+                                    title: 'เลือกบัญชีที่บันทึกไว้',
+                                    labels: [
+                                      for (final a in accounts)
+                                        '${a.displayName} (${a.username})',
+                                    ],
+                                  );
+                                  if (i != null) {
+                                    vm.signInWithSaved(accounts[i]);
+                                  }
+                                },
+                          child: InputDecorator(
+                            decoration: _decoration(icon: Iconsax.people),
+                            child: const Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'แตะเพื่อเลือกบัญชี',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      color: Colors.black87,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                Icon(
+                                  Iconsax.arrow_circle_down,
+                                  size: 28,
+                                  color: Colors.black87,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      _fieldLabel('บัญชีผู้ใช้'),
+                      _animatedField(
+                        focused: _userFocus.hasFocus,
+                        child: TextFormField(
+                          textAlign: TextAlign.start,
+                          controller: _userCtrl,
+                          focusNode: _userFocus,
+                          enabled: !vm.isBusy,
+                          keyboardType: TextInputType.text,
+                          onChanged: (_) => vm.clearError(),
+                          textInputAction: TextInputAction.next,
+                          style: TextStyle(
+                            fontSize: 18,
+                            color: vm.error != null ? Colors.redAccent : null,
+                          ),
+                          decoration: _decoration(
+                            hint: 'บัญชีผู้ใช้',
+                            icon: Iconsax.user,
+                            hasError: vm.error != null,
+                          ),
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'กรุณากรอกบัญชีผู้ใช้'
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      _fieldLabel('รหัสผ่าน'),
+                      _animatedField(
+                        focused: _passFocus.hasFocus,
+                        child: TextFormField(
+                          textAlign: TextAlign.start,
+                          controller: _passCtrl,
+                          focusNode: _passFocus,
+                          enabled: !vm.isBusy,
+                          obscureText: _obscurePassword,
+                          onChanged: (_) => vm.clearError(),
+                          textInputAction: TextInputAction.done,
+                          onFieldSubmitted: (_) => _submit(vm),
+                          style: TextStyle(
+                            fontSize: 18,
+                            color: vm.error != null ? Colors.redAccent : null,
+                          ),
+                          decoration: _decoration(
+                            hint: 'รหัสผ่าน',
+                            icon: Iconsax.lock,
+                            hasError: vm.error != null,
+                            suffix: IconButton(
+                              icon: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                              ),
+                              onPressed: () => setState(
+                                () => _obscurePassword = !_obscurePassword,
                               ),
                             ),
                           ),
-                          Icon(
-                            Iconsax.arrow_circle_down,
-                            size: 28,
-                            color: Colors.black87,
+                          validator: (v) => (v == null || v.isEmpty)
+                              ? 'กรุณากรอกรหัสผ่าน'
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        child: _PopButton(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                            ),
+                            onPressed: vm.isBusy ? null : () => _submit(vm),
+                            icon: vm.isBusy
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Iconsax.login, size: 22),
+                            label: Text(
+                              vm.isBusy ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ',
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                _animatedField(
-                  focused: _userFocus.hasFocus,
-                  child: TextFormField(
-                    controller: _userCtrl,
-                    focusNode: _userFocus,
-                    enabled: !vm.isBusy,
-                    keyboardType: TextInputType.text,
-                    textInputAction: TextInputAction.next,
-                    decoration: _decoration(
-                      label: 'บัญชีผู้ใช้',
-                      icon: Iconsax.user,
-                      hasError: vm.errorField == 'username',
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'กรุณากรอกบัญชีผู้ใช้'
-                        : null,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                _animatedField(
-                  focused: _passFocus.hasFocus,
-                  child: TextFormField(
-                    controller: _passCtrl,
-                    focusNode: _passFocus,
-                    enabled: !vm.isBusy,
-                    obscureText: _obscurePassword,
-                    textInputAction: TextInputAction.done,
-                    onFieldSubmitted: (_) => _submit(vm),
-                    decoration: _decoration(
-                      label: 'รหัสผ่าน',
-                      icon: Iconsax.lock,
-                      hasError: vm.errorField == 'password',
-                      suffix: IconButton(
-                        icon: Icon(
-                          _obscurePassword
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                        ),
-                        onPressed: () => setState(
-                          () => _obscurePassword = !_obscurePassword,
                         ),
                       ),
-                    ),
-                    validator: (v) =>
-                        (v == null || v.isEmpty) ? 'กรุณากรอกรหัสผ่าน' : null,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  child: _PopButton(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                      ),
-                      onPressed: vm.isBusy ? null : () => _submit(vm),
-                      icon: vm.isBusy
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
+                      if (vm.error != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.error.withValues(alpha: 0.9),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.5),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Iconsax.warning_2,
+                                size: 20,
                                 color: Colors.white,
                               ),
-                            )
-                          : const Icon(Iconsax.login, size: 22),
-                      label: Text(
-                        vm.isBusy ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  vm.error!,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    height: 1.45,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ),
+                      ],
+                    ],
                   ),
                 ),
-                if (vm.error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    vm.error!,
-                    style: TextStyle(color: scheme.error),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),

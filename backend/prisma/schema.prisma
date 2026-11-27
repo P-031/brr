@@ -21,12 +21,15 @@ enum TaskKind {
   FERTILIZE
   SPRAY
   HARVEST
+  PREPARE
+  CARE
 }
 
 enum RecordKind {
   PLOT
   YIELD
   TASK
+  ACTIVITY
 }
 
 model User {
@@ -41,6 +44,7 @@ model User {
   plots      Plot[]
   caringFor  FarmerCare[] @relation("OfficerCare")
   caretakers FarmerCare[] @relation("FarmerCare")
+  notifications Notification[]
 
   @@index([role])
 }
@@ -89,8 +93,14 @@ model Plot {
   /// harvest = กลุ่มตัด, maintain = กลุ่มบำรุง
   groupKind   String?
   status      String?
+  /// เปิดแปลง / ตัดอ้อย / ปิดแปลง
+  cutStatus String?
+  plantedAt     DateTime? @db.Date
+  maintainGroup String?
+  harvestGroup  String?
 
   requests PlotRequest[]  
+  activities  PlotActivity[]
   /// Read and written with raw SQL in src/boundary.ts. Prisma Client cannot touch this column.
   boundary   Unsupported("geometry(Polygon, 4326)")?
   /// Bumped on every change. Offline edits must send the version they started from.
@@ -103,6 +113,10 @@ model Plot {
   yields  YieldRecord[]
   tasks   FieldTask[]
   surveys PlotSurvey[]
+  riskPoint RiskPoint?
+  promotion PlotProject?
+  confirm PlotConfirm?
+  cut     PlotCut?
 
   @@index([farmerId, createdAt, id])
   @@index([farmerId, updatedAt])
@@ -153,6 +167,32 @@ model FieldTask {
   @@index([updatedAt])
 }
 
+model PlotActivity {
+  id        String    @id
+  plotId    String
+  plantedAt DateTime? @db.Date
+  detailPending Boolean @default(false)
+  photoCount  Int     @default(0)
+  detail      Json?
+  version     Int     @default(1)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  plot        Plot      @relation(fields: [plotId], references: [id], onDelete: Cascade)
+
+  @@index([plotId, createdAt])
+  @@index([updatedAt])
+}
+
+model RiskPoint{
+  plotId    String  @id
+  type      String
+  name      String?
+  note      String?
+  severity  Int?
+  updatedAt DateTime  @updatedAt
+  plot      Plot      @relation(fields: [plotId],references: [id], onDelete: Cascade)
+}
+
 /// Lets offline devices learn about deletes. Deleting a plot also removes its yields and tasks.
 model DeletedRecord {
   kind      RecordKind
@@ -171,11 +211,15 @@ model PlotRequest {
   id        String  @id @default(cuid())
   plotId    String
   kind      String
-  value     String
-  createdAt DateTime @default(now())
-  plot      Plot     @relation(fields: [plotId], references: [id], onDelete: Cascade)
-
+  value     String  @default("")
+  status    String  @default("รออนุมัติ")
+  requester String?
+  payload   Json?
+  createdAt DateTime  @default(now())
+  plot      Plot      @relation(fields: [plotId], references: [id], onDelete: Cascade)
+  notifications Notification[]
   @@index([plotId, createdAt])
+  @@index([status, createdAt])
 }
 
 model FromOption {
@@ -193,4 +237,52 @@ model Place {
   village     String
 
   @@id([province, district, subdistrict, village])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  requestId String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  request   PlotRequest?  @relation(fields: [requestId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
+
+model PlotProject {
+  plotId      String    @id
+  items       String[]
+  choices     Json?
+  passed      Boolean   @default(false)
+  updatedAt   DateTime  @updatedAt
+  plot        Plot      @relation(fields: [plotId], references: [id], onDelete: Cascade)
+}
+
+model PlotConfirm {
+  plotId      String    @id
+  targetYear  String?
+  status      String?
+  note        String?
+  photoCount  Int       @default(0)
+  recordedBy  String?
+  updatedAt   DateTime  @updatedAt
+  plot        Plot      @relation(fields: [plotId], references: [id], onDelete: Cascade)
+}
+
+model PlotCut {
+  plotId        String    @id
+  status        String
+  statusCode    String?
+  startDate     DateTime? @db.Date
+  endDate       DateTime? @db.Date
+  estimateTons  Float?
+  cutCaneTons   Float?
+  updatedAt     DateTime  @updatedAt
+  plot          Plot      @relation(fields: [plotId], references: [id], onDelete: Cascade)
 }

@@ -3,8 +3,15 @@ import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:brr/core/utils/thai_date.dart';
 import 'package:brr/core/theme/app_theme.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
+import 'package:brr/core/widgets/sheet_close_button.dart';
+import 'package:brr/features/map/models/activity_draft.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
+import 'package:brr/features/map/models/plot_detail.dart';
+import 'package:brr/features/map/models/saved_records.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 import 'package:brr/features/map/views/activity_drafts_view.dart';
 import 'package:brr/features/map/views/activity_history_view.dart';
@@ -15,6 +22,7 @@ import 'package:brr/features/map/views/parcel_edit_views.dart';
 import 'package:brr/features/map/widgets/cut_status_sheet.dart';
 import 'package:brr/features/map/widgets/plot_project_sheet.dart';
 import 'package:brr/features/map/widgets/risk_point_sheet.dart';
+part 'parcel_info_sections.dart';
 
 /// Sheet ข้อมูลแปลง (ตาม ref แอปจริง) — header เลขแปลง + ตารางข้อมูล
 /// + เมนูทางลัด + กิจกรรม — ปุ่มทุกตัวยังเป็น stub (_todo) รอนิยาม
@@ -79,23 +87,18 @@ class _ParcelInfoSheet extends StatefulWidget {
 class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
   /// จุดเสี่ยงที่บันทึกไว้ในเครื่องของแปลง — การ์ด preview ใช้โชว์
   /// สถานะ; refresh หลัง sheet ฟอร์มบันทึกกลับมา
-  late Future<Map<String, dynamic>?> _riskPoint = widget.vm.riskPoint();
-
-  /// โครงการส่งเสริมที่บันทึกไว้ในเครื่อง — badge การ์ดม่วง
-  /// refresh หลัง sheet โครงการบันทึกกลับมา
-  late Future<Map<String, dynamic>?> _project = widget.vm.plotProject();
-
-  /// สถานะแปลงตัดที่บันทึกไว้ในเครื่อง — badge การ์ดฟ้า
-  /// refresh หลัง sheet สถานะบันทึกกลับมา
-  late Future<Map<String, dynamic>?> _cut = widget.vm.cutStatus();
+  late Future<RiskPointRecord?> _riskPoint = widget.vm.riskPoint();
 
   /// กิจกรรมที่บันทึกไว้ในเครื่อง — subtitle การ์ดนำส่งนับจำนวน
   /// จริง; refresh หลังกลับจากหน้ารายการ (อาจลบ/เพิ่มรายการ)
-  late Future<List<Map<String, dynamic>>> _acts = widget.vm.activityDrafts();
+  late Future<List<ActivityDraft>> _acts = widget.vm.activityDrafts();
+
+  /// จำนวนกิจกรรมใหม่ที่ยังไม่ได้เปิดดู — badge แดงบนปุ่ม
+  late Future<int> _unseen = widget.vm.unseenActivityCount();
 
   /// meta/farmer ล่าสุดที่ build เตรียมไว้ — ปุ่มเมนูอ่านตอนกด
-  Map<String, dynamic> _meta = const {};
-  Map<String, dynamic>? _farmer;
+  ParcelMeta _meta = const ParcelMeta();
+  FarmerInfo? _farmer;
 
   /// ตัวเลือกจุดเสี่ยงจาก backend (/meta/options → riskLevels)
   late final Future<FormOptions> _options = widget.vm.loadOptions();
@@ -104,6 +107,10 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
   /// หน้ารายละเอียด (onCovered ไม่ refire ถ้า extent ไม่เปลี่ยน)
   double _extent = 0.9;
 
+  /// setState proxy — extension ใน part file เรียก setState ตรงๆ
+  /// ไม่ได้ เลยใช้ helper นี้แทน
+  void _set(VoidCallback fn) => setState(fn);
+
   /// เมนูทางลัด — (icon, label, color) ทุกอันต่อหน้าจริงแล้ว
   /// (ดู _menuAction)
   static const _menus = [
@@ -111,24 +118,9 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
     (Iconsax.home_2, 'บ้านชาวไร่', AppColors.gold),
     (Iconsax.call, 'เบอร์โทร', AppColors.green),
     (Iconsax.edit_2, 'แก้ไข รูท & ลำดับ', AppColors.green),
-    (Iconsax.refresh, 'คำขออัปเดตสถานะแปลง1', AppColors.green),
+    (Icons.autorenew, 'คำขออัปเดตสถานะแปลง1', AppColors.green),
     (Iconsax.clock, 'คำขออัปเดตสถานะแปลง2', AppColors.green),
     (Iconsax.more, 'กลุ่มบำรุง / ตัด', AppColors.green),
-  ];
-
-  static const _thaiMonths = [
-    'ม.ค.',
-    'ก.พ.',
-    'มี.ค.',
-    'เม.ย.',
-    'พ.ค.',
-    'มิ.ย.',
-    'ก.ค.',
-    'ส.ค.',
-    'ก.ย.',
-    'ต.ค.',
-    'พ.ย.',
-    'ธ.ค.',
   ];
 
   static String? _str(dynamic v) {
@@ -138,160 +130,15 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
 
   /// วันปลูก — meta.plantedAt ยังไม่มีใน schema ตอนนี้ fallback
   /// createdAt ของ record ไปก่อน (เปลี่ยนทีหลังได้จุดเดียว)
-  static DateTime? _plantedDate(Map meta, Map<String, dynamic>? detail) {
+  static DateTime? _plantedDate(ParcelMeta meta, PlotDetail? detail) {
     for (final k in ['plantedAt', 'plantDate', 'plantedDate']) {
       final d = DateTime.tryParse('${meta[k]}');
       if (d != null) return d;
     }
-    return DateTime.tryParse('${detail?['createdAt']}');
+    return detail?.createdAt;
   }
 
-  static String _fmtDate(DateTime d) =>
-      '${d.day} ${_thaiMonths[d.month - 1]} ${d.year + 543}';
-
-  /// stub ชั่วคราว — แตะแล้วบอกว่าปุ่มไหนถูกกด รอผู้ใช้นิยามการทำงานจริง
-  void _todo(String label) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('$label — ยังไม่เปิดใช้งาน')));
-  }
-
-  /// push หน้าเต็มจอ (รายละเอียด/เมนูแก้ไข) — บอกหน้าแผนที่พัก
-  /// platform view ระหว่างเปิด แล้วรายงาน extent จริงคืนหลัง pop
-  void _pushFullScreen(Widget page, {VoidCallback? onReturn}) {
-    widget.onCovered?.call(true);
-    Navigator.of(context)
-        .push(MaterialPageRoute<Object>(builder: (_) => page))
-        .then((saved) {
-          if (!mounted) return;
-          widget.onCovered?.call(_extent >= 0.99);
-          if (saved != null) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(saved is String ? saved : 'บันทึกสำเร็จ')),
-            );
-          }
-          onReturn?.call();
-        });
-  }
-
-  /// เพิ่มเติม → push หน้ารายละเอียดเต็มจอ (แชร์ VM เดียวกัน —
-  /// PATCH จากหน้าลูกแล้ว sheet/detail เห็นค่าใหม่ทันที)
-  void _openDetail() => _pushFullScreen(ParcelDetailView(vm: widget.vm));
-
-  /// นำทาง — เปิด Google Maps เส้นทางไปยังพิกัดกึ่งกลางแปลงที่บันทึกไว้
-  /// google.navigation = turn-by-turn ในแอป Maps โดยตรง (Android);
-  /// ไม่มีแอป → fallback https เปิดใน browser/chooser
-  Future<void> _navigate() async {
-    final c = widget.vm.parcel.center;
-    final latLng = '${c.latitude},${c.longitude}';
-    for (final raw in [
-      'google.navigation:q=$latLng',
-      'https://www.google.com/maps/dir/?api=1&destination=$latLng',
-    ]) {
-      try {
-        if (await launchUrl(
-          Uri.parse(raw),
-          mode: LaunchMode.externalApplication,
-        )) {
-          return;
-        }
-      } catch (_) {
-        // plugin channel ยังไม่ขึ้น (hot reload หลังเพิ่ม package)
-        // → ลอง fallback ถัดไป
-      }
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ไม่สามารถเปิด Google Maps ได้')),
-      );
-    }
-  }
-
-  /// บ้านชาวไร่ — dialog ข้อมูลที่อยู่ที่เกี่ยวข้องจาก backend
-  /// (หมู่บ้าน/ตำบล/อำเภอ/จังหวัด) เฉพาะฟิลด์ที่มีค่าจริง
-  void _farmerHome() {
-    final name = _str(_farmer?['displayName']);
-    final rows = <(String, String)>[
-      if (name != null) ('ชาวไร่', name),
-      for (final (k, label) in const [
-        ('village', 'หมู่บ้าน'),
-        ('subdistrict', 'ตำบล'),
-        ('district', 'อำเภอ'),
-        ('province', 'จังหวัด'),
-      ])
-        if (_str(_meta[k]) != null) (label, _str(_meta[k])!),
-    ];
-    showDialog<void>(
-      context: context,
-      builder: (_) => AlertDialog(
-        icon: const Icon(Iconsax.home_2, color: AppColors.gold, size: 28),
-        title: const Text('บ้านชาวไร่'),
-        content: rows.isEmpty
-            ? const Text('ยังไม่มีข้อมูลที่อยู่')
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final (label, value) in rows)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Text.rich(
-                        TextSpan(
-                          text: '$label : ',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black87,
-                          ),
-                          children: [
-                            TextSpan(
-                              text: value,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.normal,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('ปิด'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// เบอร์โทร — เด้ง dialer พร้อมเบอร์ที่บันทึกไว้ (farmer.phone /
-  /// meta.phone… — schema ยังไม่มีฟิลด์นี้ แสดงข้อความแทนจนกว่า
-  /// backend จะมี)
-  Future<void> _call() async {
-    final phone =
-        _str(_farmer?['phone']) ??
-        _str(_meta['phone']) ??
-        _str(_meta['farmerPhone']) ??
-        _str(_meta['tel']);
-    if (phone == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ไม่มีเบอร์โทรที่บันทึกไว้')),
-      );
-      return;
-    }
-    var ok = false;
-    try {
-      ok = await launchUrl(
-        Uri.parse('tel:$phone'),
-        mode: LaunchMode.externalApplication,
-      );
-    } catch (_) {}
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ไม่สามารถเปิดแอปโทรศัพท์ได้')),
-      );
-    }
-  }
+  static String _fmtDate(DateTime d) => formatThaiDate(d);
 
   /// ปุ่มเมนูทั้งหมดต่อหน้าจริงแล้ว — `_todo` เป็น fallback
   /// เผื่อเพิ่ม label ใน _menus แล้วลืม map ที่นี่
@@ -316,17 +163,16 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
     final p = widget.vm.parcel;
     return ListenableBuilder(
       listenable: widget.vm,
-      builder: (context, _) => FutureBuilder<Map<String, dynamic>?>(
+      builder: (context, _) => FutureBuilder<PlotDetail?>(
         future: widget.vm.detail,
         builder: (context, snap) {
           final detail = snap.data;
-          final meta =
-              (detail?['meta'] as Map<String, dynamic>?) ?? p.meta ?? const {};
-          final farmer = detail?['farmer'] as Map<String, dynamic>?;
+          final meta = detail?.meta ?? p.meta ?? const ParcelMeta();
+          final farmer = detail?.farmer;
           _meta = meta;
           _farmer = farmer;
-          final farmerName = _str(farmer?['displayName']) ?? p.owner;
-          final farmerCode = _str(farmer?['username']) ?? _str(farmer?['id']);
+          final farmerName = farmer?.displayName ?? p.owner;
+          final farmerCode = farmer?.username ?? farmer?.id;
           final loadingDetail =
               snap.connectionState != ConnectionState.done && !p.isDraft;
 
@@ -337,15 +183,11 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
           // พื้นที่แบบละเอียด "x ไร่ y งาน z ตร.วา" — detail มี area
           // จาก backend (splitThaiArea); draft ไม่มี detail ใช้คำนวณ
           // ฝั่งเครื่องแทน
-          final areaMap = detail?['area'] as Map<String, dynamic>?;
-          final areaText = areaMap == null
-              ? p.areaThai
-              : '${areaMap['rai'] ?? 0} ไร่ ${areaMap['ngan'] ?? 0} งาน '
-                    '${(areaMap['wa'] as num? ?? 0).toStringAsFixed(0)} ตร.วา';
-          final grade = _str(meta['grade']) ?? _str(meta['plotGrade']);
+          final areaText = detail?.area?.label ?? p.areaThai;
+          final grade = meta.grade;
           final status = p.isDraft
               ? 'แปลงร่าง (ยังไม่บันทึก)'
-              : _str(p.status) ?? _str(detail?['status']);
+              : _str(p.status) ?? detail?.status;
           final landNo = p.landNo;
           // รหัสแปลง = เลข #NNN ท้ายชื่อ (schema ไม่มีฟิลด์แยก)
           final plotCode = p.plotCode;
@@ -354,19 +196,15 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
           // (รองรับอนาคตที่ backend จะมีฟิลด์พวกนี้ครบ)
           final rows = <(String, String?, bool)>[
             ('ชื่อแปลง', landNo, false),
-            (
-              'ปีการผลิต',
-              _str(meta['productionYear']) ?? p.productionYear,
-              false,
-            ),
-            ('ประเภทอ้อย', _str(meta['caneType']), false),
+            ('ปีการผลิต', meta.productionYear ?? p.productionYear, false),
+            ('ประเภทอ้อย', meta.caneType, false),
             ('รหัสชาวไร่', farmerCode, true),
             ('ชื่อ(ชาวไร่)', farmerName, false),
-            ('ชื่อ(ผู้ดูแล)', _str(meta['officerName']), false),
+            ('ชื่อ(ผู้ดูแล)', meta.officerName, false),
             ('พื้นที่', areaText, true),
-            ('เขต', _str(meta['zone']), false),
-            ('รูท', _str(meta['rootNo']), false),
-            ('ลำดับ', _str(meta['sequenceNo']), false),
+            ('เขต', meta.zone, false),
+            ('รูท', meta.rootNo, false),
+            ('ลำดับ', meta.sequenceNo, false),
             ('ปลูกเมื่อ', planted == null ? null : _fmtDate(planted), false),
             ('สถานะแปลง', status, false),
           ];
@@ -432,11 +270,7 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                       ),
                       const SizedBox(width: 6),
                     ],
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close, color: Colors.black54),
-                    ),
+                    const SheetCloseButton(),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -470,6 +304,42 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                           color: AppColors.green,
                         ),
                       ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                // พิกัดกลางแปลง + ปุ่มก็อป — เอาไปวางใน Maps/Line ได้
+                Row(
+                  children: [
+                    Text(
+                      'พิกัด : ${p.center.latitude.toStringAsFixed(5)}, '
+                      '${p.center.longitude.toStringAsFixed(5)}',
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        color: Colors.black54,
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'คัดลอกพิกัดแปลง',
+                      onPressed: () {
+                        final c = p.center;
+                        Clipboard.setData(
+                          ClipboardData(
+                            text:
+                                '${c.latitude.toStringAsFixed(6)},'
+                                '${c.longitude.toStringAsFixed(6)}',
+                          ),
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('คัดลอกพิกัดแล้ว')),
+                        );
+                      },
+                      icon: const Icon(
+                        Iconsax.copy,
+                        size: 18,
+                        color: AppColors.green,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -595,25 +465,32 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                       _pushFullScreen(ActivityRecordView(vm: widget.vm)),
                 ),
                 const SizedBox(height: 10),
-                _actionCard(
-                  color: const Color(0xFFF2F2F2),
-                  leading: const Icon(
-                    Iconsax.menu_1,
-                    color: Colors.black87,
-                    size: 30,
+                FutureBuilder<int>(
+                  future: _unseen,
+                  builder: (context, snap) => _actionCard(
+                    color: const Color(0xFFF2F2F2),
+                    leading: const Icon(
+                      Iconsax.menu_1,
+                      color: Colors.black87,
+                      size: 30,
+                    ),
+                    title: 'ประวัติการบันทึกกิจกรรม',
+                    badgeCount: snap.data ?? 0,
+                    onTap: () => _pushFullScreen(
+                      ActivityHistoryView(vm: widget.vm),
+                      onReturn: () async {
+                        await widget.vm.markActivitiesSeen();
+                        _reloadActivities();
+                      },
+                    ),
                   ),
-                  title: 'ประวัติการบันทึกกิจกรรม',
-                  onTap: () =>
-                      _pushFullScreen(ActivityHistoryView(vm: widget.vm)),
                 ),
                 const SizedBox(height: 10),
-                FutureBuilder<List<Map<String, dynamic>>>(
+                FutureBuilder<List<ActivityDraft>>(
                   future: _acts,
                   builder: (context, snap) {
                     final items = snap.data ?? const [];
-                    final pending = items
-                        .where((a) => a['detailPending'] == true)
-                        .length;
+                    final pending = items.where((a) => a.detailPending).length;
                     final String sub;
                     final Color subColor;
                     if (pending > 0) {
@@ -626,27 +503,32 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                       sub = 'ส่งข้อมูลครบแล้ว (ไม่มีข้อมูลค้าง)';
                       subColor = AppColors.green;
                     }
-                    return _actionCard(
-                      color: Colors.white,
-                      border: Border.all(color: Colors.grey.shade300),
-                      leading: const Icon(
-                        Iconsax.cloud_plus,
-                        color: AppColors.sky,
-                        size: 36,
-                      ),
-                      title: 'นำส่งกิจกรรมที่บันทึกไว้ในเครื่อง',
-                      subtitle: sub,
-                      subtitleColor: subColor,
-                      trailing: const Icon(
-                        Iconsax.arrow_right_3,
-                        color: Colors.black38,
-                        size: 24,
-                      ),
-                      onTap: () => _pushFullScreen(
-                        ActivityDraftsView(vm: widget.vm),
-                        onReturn: () => setState(() {
-                          _acts = widget.vm.activityDrafts();
-                        }),
+                    return FutureBuilder<int>(
+                      future: _unseen,
+                      builder: (context, snap) => _actionCard(
+                        color: Colors.white,
+                        border: Border.all(color: Colors.grey.shade300),
+                        leading: const Icon(
+                          Iconsax.cloud_plus,
+                          color: AppColors.sky,
+                          size: 36,
+                        ),
+                        title: 'นำส่งกิจกรรมที่บันทึกไว้ในเครื่อง',
+                        subtitle: sub,
+                        subtitleColor: subColor,
+                        badgeCount: snap.data ?? 0,
+                        trailing: const Icon(
+                          Iconsax.arrow_right_3,
+                          color: Colors.black38,
+                          size: 24,
+                        ),
+                        onTap: () => _pushFullScreen(
+                          ActivityDraftsView(vm: widget.vm),
+                          onReturn: () async {
+                            await widget.vm.markActivitiesSeen();
+                            _reloadActivities();
+                          },
+                        ),
                       ),
                     );
                   },
@@ -662,44 +544,7 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                   title: 'อัปเดตสถานะแปลงตัด',
                   subtitle: 'เปิดแปลง->ตัดอ้อย->ปิดแปลง',
                   titleColor: Colors.white,
-                  subtitleColor: Colors.white70,
-                  trailing: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.help_outline,
-                          size: 18,
-                          color: Colors.white,
-                        ),
-                        const SizedBox(width: 6),
-                        FutureBuilder<Map<String, dynamic>?>(
-                          future: _cut,
-                          builder: (context, s) {
-                            // บันทึกในเครื่องมีสิทธิ์ก่อน meta.cutStatus
-                            final saved = '${s.data?['status'] ?? ''}';
-                            return Text(
-                              saved.isNotEmpty
-                                  ? saved
-                                  : _str(meta['cutStatus']) ?? 'ยังไม่ระบุ',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                color: Colors.white,
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
+                  subtitleColor: Colors.white,
                   onTap: _openCutSheet,
                 ),
                 const SizedBox(height: 10),
@@ -717,48 +562,11 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                   title: 'ข้อมูลโครงการส่งเสริมแปลง',
                   subtitle: 'อัปเดตโครงการที่เข้าร่วม (นสล.)',
                   titleColor: Colors.white,
-                  subtitleColor: Colors.white70,
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: FutureBuilder<Map<String, dynamic>?>(
-                          future: _project,
-                          builder: (context, s) {
-                            // บันทึกในเครื่องมีสิทธิ์ก่อน meta —
-                            // ครบเกณฑ์บังคับ = Brr Model
-                            final saved = s.data;
-                            final text = saved != null
-                                ? (saved['passed'] == true
-                                      ? 'Brr Model'
-                                      : 'เลือกแล้ว ${(saved['items'] as List? ?? const []).length}/6')
-                                : _str(meta['project']) ?? 'ยังไม่ระบุ';
-                            return Text(
-                              text,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF7B1FA2),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      const Icon(
-                        Iconsax.arrow_right_3,
-                        color: Colors.white70,
-                        size: 24,
-                      ),
-                    ],
+                  subtitleColor: Colors.white,
+                  trailing: const Icon(
+                    Iconsax.arrow_right_3,
+                    color: Colors.white70,
+                    size: 24,
                   ),
                   onTap: _openProjectSheet,
                 ),
@@ -773,7 +581,7 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                   title: 'ยืนยันแปลง',
                   subtitle: 'ยืนยันแปลงข้ามปี',
                   titleColor: Colors.white,
-                  subtitleColor: Colors.white70,
+                  subtitleColor: Colors.white,
                   onTap: () =>
                       _pushFullScreen(ParcelConfirmView(vm: widget.vm)),
                 ),
@@ -784,31 +592,45 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                   future: _options,
                   builder: (context, snap) {
                     // แสดงชื่อชนิดภัยเหมือนใน sheet — น้ำท่วมก่อน 50-50 ท้าย
+                    // ว่าง (options โหลดไม่ได้/ออฟไลน์) ก็ยังโชว์การ์ด
+                    // ให้เข้า sheet ได้ — sheet โหลด options เองอีกชั้น
                     final levels = [
                       for (final l in snap.data?.riskLevels ?? const <String>[])
                         riskDisplayName(l),
                     ].reversed.toList();
-                    if (levels.isEmpty) return const SizedBox.shrink();
-                    return FutureBuilder<Map<String, dynamic>?>(
+                    return FutureBuilder<RiskPointRecord?>(
                       future: _riskPoint,
                       builder: (context, r) {
                         final saved = r.data;
+                        final savedType = saved?.type ?? '';
+                        // สีตามประเภทที่บันทึก (น้ำท่วม=แดง/แล้ง=ส้ม/50-50=เหลือง)
+                        // ยังไม่บันทึก = ขาวเทาปกติ
+                        final (icon, bg, fg) = savedType.isEmpty
+                            ? (Iconsax.warning_2, Colors.white, Colors.black38)
+                            : riskChipStyle(savedType);
                         return InkWell(
                           borderRadius: BorderRadius.circular(14),
                           onTap: _openRiskSheet,
                           child: Container(
                             padding: const EdgeInsets.all(18),
                             decoration: BoxDecoration(
-                              color: Colors.white,
-                              border: Border.all(color: Colors.grey.shade300),
+                              color: savedType.isEmpty
+                                  ? Colors.white
+                                  : bg.withValues(alpha: 0.3),
+                              border: Border.all(
+                                color: savedType.isEmpty
+                                    ? Colors.grey.shade300
+                                    : fg,
+                                width: savedType.isEmpty ? 1 : 1.8,
+                              ),
                               borderRadius: BorderRadius.circular(14),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Row(
+                                Row(
                                   children: [
-                                    Expanded(
+                                    const Expanded(
                                       child: Text(
                                         'กำหนดเป็นจุดเสี่ยงภัยพิบัติ',
                                         style: TextStyle(
@@ -817,34 +639,45 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                                         ),
                                       ),
                                     ),
-                                    Icon(
+                                    if (savedType.isNotEmpty)
+                                      Icon(icon, size: 22, color: fg),
+                                    const SizedBox(width: 4),
+                                    const Icon(
                                       Iconsax.arrow_right_3,
                                       size: 20,
                                       color: Colors.black38,
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 14),
-                                Row(
-                                  children: [
-                                    for (var i = 0; i < levels.length; i++) ...[
-                                      _riskPreviewChip(
-                                        levels[i],
-                                        '${saved?['type']}' == levels[i],
-                                      ),
-                                      if (i < levels.length - 1)
-                                        const SizedBox(width: 10),
+                                if (levels.isNotEmpty) ...[
+                                  const SizedBox(height: 14),
+                                  Row(
+                                    children: [
+                                      for (
+                                        var i = 0;
+                                        i < levels.length;
+                                        i++
+                                      ) ...[
+                                        _riskPreviewChip(
+                                          levels[i],
+                                          riskDisplayName(savedType) ==
+                                              levels[i],
+                                        ),
+                                        if (i < levels.length - 1)
+                                          const SizedBox(width: 10),
+                                      ],
                                     ],
-                                  ],
-                                ),
+                                  ),
+                                ],
                                 if (saved != null) ...[
                                   const SizedBox(height: 10),
                                   Text(
-                                    'ระดับ ${saved['severity'] ?? '—'}'
-                                    '${'${saved['note'] ?? ''}'.isEmpty ? '' : ' • ${saved['note']}'}',
-                                    style: const TextStyle(
+                                    '${riskDisplayName(savedType)} • ระดับ ${saved.severity ?? '—'}'
+                                    '${saved.note == null ? '' : ' • ${saved.note}'}',
+                                    style: TextStyle(
                                       fontSize: 14.5,
-                                      color: Colors.black54,
+                                      fontWeight: FontWeight.bold,
+                                      color: fg,
                                     ),
                                   ),
                                 ],
@@ -860,231 +693,6 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
             ),
           );
         },
-      ),
-    );
-  }
-
-  /// แถวข้อมูลในตาราง — label ซ้ายเทา / value ขวา (highlight = ฟ้า)
-  Widget _infoRow((String, String?, bool) row, bool shaded) {
-    return Container(
-      color: shaded ? const Color(0xFFF6F6F6) : Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            flex: 5,
-            child: Text(
-              row.$1,
-              style: const TextStyle(fontSize: 16, color: Colors.black87),
-            ),
-          ),
-          Expanded(
-            flex: 7,
-            child: Text(
-              row.$2 == null || row.$2!.isEmpty ? '—' : row.$2!,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: row.$3 ? AppColors.sky : Colors.black87,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// กระเบื้องเมนู — สี่เหลี่ยมขาวมน + icon สี + label ใต้
-  Widget _menuTile(
-    IconData icon,
-    String label,
-    Color color,
-    VoidCallback onTap,
-  ) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 68,
-            height: 68,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: Colors.grey.shade200),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x14000000),
-                  blurRadius: 8,
-                  offset: Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Icon(icon, color: color, size: 34),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              height: 1.25,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// การ์ดกิจกรรมแถวเดียว — leading icon + title/subtitle + trailing
-  Widget _actionCard({
-    required Color color,
-    required Widget leading,
-    required String title,
-    String? subtitle,
-    Color titleColor = Colors.black87,
-    Color subtitleColor = Colors.black45,
-    Widget? trailing,
-    BoxBorder? border,
-    VoidCallback? onTap,
-  }) {
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-          decoration: BoxDecoration(
-            border: border,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            children: [
-              leading,
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: titleColor,
-                      ),
-                    ),
-                    if (subtitle != null)
-                      Text(
-                        subtitle,
-                        style: TextStyle(fontSize: 15, color: subtitleColor),
-                      ),
-                  ],
-                ),
-              ),
-              ?trailing,
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// กล่อง icon มุมมนพื้นสี — leading ของการ์ดขาว
-  Widget _iconBox(Color bg, IconData icon) {
-    return Container(
-      width: 54,
-      height: 54,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Icon(icon, color: Colors.white, size: 28),
-    );
-  }
-
-  /// เปิด sheet ฟอร์มจุดเสี่ยง — บันทึกสำเร็จ refresh preview +
-  /// แจ้ง snackbar; [type] = ประเภทที่เลือกมาจาก chip บนการ์ด
-  Future<void> _openRiskSheet({String? type}) async {
-    final saved = await showRiskPointSheet(
-      context,
-      vm: widget.vm,
-      initialType: type,
-    );
-    if (!mounted) return;
-    setState(() => _riskPoint = widget.vm.riskPoint());
-    if (saved != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('บันทึกจุดเสี่ยงภัยแล้ว')));
-    }
-  }
-
-  /// เปิด sheet อัปเดตสถานะแปลงตัด — บันทึกสำเร็จ refresh badge + snackbar
-  Future<void> _openCutSheet() async {
-    final saved = await showCutStatusSheet(context, vm: widget.vm);
-    if (!mounted) return;
-    setState(() => _cut = widget.vm.cutStatus());
-    if (saved == true) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('บันทึกสถานะแปลงตัดแล้ว')));
-    }
-  }
-
-  /// เปิด sheet โครงการส่งเสริม — บันทึกสำเร็จ refresh badge + snackbar
-  Future<void> _openProjectSheet() async {
-    final saved = await showPlotProjectSheet(context, vm: widget.vm);
-    if (!mounted) return;
-    setState(() => _project = widget.vm.plotProject());
-    if (saved == true) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('บันทึกข้อมูลโครงการแล้ว')));
-    }
-  }
-
-  /// chip preview ในการ์ด — แตะเลือกประเภทแล้วเปิด sheet ฟอร์ม
-  /// พร้อมประเภทนั้น; ตัวที่บันทึกไว้ = พื้นเข้ม + ขอบสีชัด
-  Widget _riskPreviewChip(String label, bool selected) {
-    final (icon, bg, fg) = riskChipStyle(label);
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => _openRiskSheet(type: label),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 13),
-          decoration: BoxDecoration(
-            color: selected ? bg : bg.withValues(alpha: 0.35),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected ? fg : Colors.grey.shade300,
-              width: selected ? 2.2 : 1,
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 21, color: fg),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: fg,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

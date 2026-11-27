@@ -1,8 +1,9 @@
-import 'package:flutter/widgets.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:brr/core/services/api_client.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
+import 'package:brr/features/map/data/satellite_thumb_service.dart';
+import 'package:brr/features/map/models/sat_thumb.dart';
 import 'package:brr/features/parcel_status/models/plot_request.dart';
 
 /// ViewModel ของหน้า "สถานะแปลง" — แถบ tab สถานะดึงจาก backend
@@ -20,12 +21,11 @@ class ParcelStatusViewModel extends ChangeNotifier {
   ParcelStatusViewModel.forApi(ApiClient? api)
     : this(api == null ? null : ParcelService(api));
 
-  /// หยิบ ApiClient จาก Provider ที่ root — view ไม่ต้องถือ
-  /// type ของชั้น data ส่งต่อเอง (MVVM)
-  factory ParcelStatusViewModel.forContext(BuildContext context) =>
-      ParcelStatusViewModel.forApi(context.read<ApiClient>());
-
   final ParcelService? _service;
+
+  /// loader รูปดาวเทียมให้ widget SatelliteThumb — view ไม่เห็น
+  /// ชั้น data ตรงๆ
+  SatThumbLoader get satThumb => SatelliteThumbService.load;
 
   List<String> _statuses = const [];
   List<PlotRequestEntry> _requests = const [];
@@ -47,6 +47,40 @@ class ParcelStatusViewModel extends ChangeNotifier {
   /// คำขอที่ตรงสถานะ tab — status เป็นค่าไทยตรงกับ tab จาก backend
   List<PlotRequestEntry> requestsOf(String status) =>
       _requests.where((r) => r.status == status).toList();
+
+  /// คำขอที่ยังไม่ตัดสิน — หน้าอนุมัติใช้ (backend ตั้งชื่อ
+  /// สถานะเริ่มต้นว่า "รออนุมัติ" ตรงตัวเลือก parcelStatuses)
+  List<PlotRequestEntry> get pending =>
+      _requests.where((r) => r.status == 'รออนุมัติ').toList();
+
+  /// ตัดสินคำขอ — PATCH แล้วอัปเดต status ใน list ให้ย้าย tab
+  /// ทันที ไม่ต้อง reload ทั้งหน้า; throw ให้ view แจ้ง error
+  Future<void> decideRequest(String requestId, String status) async {
+    final service = _service;
+    if (service == null) {
+      throw Exception('ออฟไลน์อยู่ — ตัดสินคำขอไม่ได้');
+    }
+    final newStatus = await service.updateRequestStatus(requestId, status);
+    final i = _requests.indexWhere((r) => r.id == requestId);
+    if (i >= 0) {
+      final r = _requests[i];
+      _requests[i] = PlotRequestEntry(
+        id: r.id,
+        plotId: r.plotId,
+        plotName: r.plotName,
+        productionYear: r.productionYear,
+        requester: r.requester,
+        farmerName: r.farmerName,
+        areaSqm: r.areaSqm,
+        kind: r.kind,
+        payload: r.payload,
+        status: newStatus,
+        createdAt: r.createdAt,
+        points: r.points,
+      );
+      _safeNotify();
+    }
+  }
 
   bool _disposed = false;
 
@@ -72,12 +106,12 @@ class ParcelStatusViewModel extends ChangeNotifier {
       try {
         _statuses = (await service.fetchOptions()).parcelStatuses;
       } catch (e) {
-        _error = '$e';
+        _error = '$e'.replaceFirst('Exception: ', '');
       }
       try {
         _requests = await service.fetchPlotRequests();
       } catch (e) {
-        _requestsError = '$e';
+        _requestsError = '$e'.replaceFirst('Exception: ', '');
       }
     }
     _loading = false;

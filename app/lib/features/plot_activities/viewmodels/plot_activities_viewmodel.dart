@@ -1,12 +1,14 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:provider/provider.dart';
 
 import 'package:brr/core/services/api_client.dart';
 import 'package:brr/features/map/data/location_service.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
+import 'package:brr/features/map/data/satellite_thumb_service.dart';
+import 'package:brr/features/map/models/sat_thumb.dart';
+import 'package:brr/features/map/viewmodels/plot_download_viewmodel.dart';
 import 'package:brr/features/plot_activities/models/plot_list_item.dart';
 
 /// หน้ากิจกรรมแปลง — รายการแปลงแบบเพจ (30/ครั้ง) + ตัวกรองจาก backend
@@ -21,13 +23,30 @@ class PlotActivitiesViewModel extends ChangeNotifier {
   /// สร้างจาก session api — view ส่งแค่นี้ ไม่ต้องเห็น ParcelService
   PlotActivitiesViewModel.forApi(ApiClient? api) : this(ParcelService(api));
 
-  /// หยิบ ApiClient จาก Provider ที่ root — view ไม่ต้องถือ
-  /// type ของชั้น data ส่งต่อเอง (MVVM)
-  factory PlotActivitiesViewModel.forContext(BuildContext context) =>
-      PlotActivitiesViewModel.forApi(context.read<ApiClient>());
-
   final ParcelService _service;
   final LocationService _location = LocationService();
+
+  /// loader รูปดาวเทียมให้ widget SatelliteThumb — view ไม่เห็น
+  /// ชั้น data ตรงๆ
+  SatThumbLoader get satThumb => SatelliteThumbService.load;
+
+  /// สร้าง VM หน้าดาวน์โหลดข้อมูลแปลง (เลือกปีก่อนโหลด) —
+  /// view ไม่เห็น ParcelService ตรงๆ เหมือน MapViewModel
+  PlotDownloadViewModel createDownloadVm() => PlotDownloadViewModel(_service);
+
+  /// ดาวน์โหลดข้อมูลแปลง+จุดเสี่ยงล่าสุด — ปุ่มข้างฟิลเตอร์
+  /// จุดเสี่ยงพังไม่ขวางแปลง (refresh ทำต่อเสมอ)
+  /// คืน error text เมื่อล้มเหลว ให้ view แจ้งผล
+  Future<String?> downloadFresh() async {
+    String? err;
+    try {
+      await _service.downloadRiskPoints();
+    } catch (e) {
+      err = '$e'.replaceFirst('Exception: ', '');
+    }
+    await refresh();
+    return err ?? _error;
+  }
 
   /// ตำแหน่งผู้ใช้ปัจจุบัน (ปุ่มโฟกัส GPS บนแผนที่ย่อ)
   Future<LatLng?> currentPosition() => _location.currentPosition();
@@ -94,7 +113,7 @@ class PlotActivitiesViewModel extends ChangeNotifier {
 
   void select(String id) {
     _selectedId = _selectedId == id ? null : id;
-    notifyListeners();
+    _safeNotify();
   }
 
   PlotListItem? get selected {
@@ -117,8 +136,18 @@ class PlotActivitiesViewModel extends ChangeNotifier {
       _zoneOptions = options.zones;
       _caneTypeOptions = options.caneTypes;
     } catch (_) {}
-    notifyListeners();
+    _safeNotify();
   }
+
+  /// ตัวกรอง/ค้นหาว่างหมด — cache list เก็บแค่ state นี้
+  /// (filter อื่นคีย์เยอะไม่คุ้มเก็บ)
+  bool get _filtersEmpty =>
+      _years.isEmpty &&
+      _zones.isEmpty &&
+      _caneTypes.isEmpty &&
+      _planted.isEmpty &&
+      _groupKinds.isEmpty &&
+      _search.isEmpty;
 
   Future<void> refresh() async {
     final epoch = ++_fetchEpoch;
@@ -126,7 +155,20 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     _error = null;
     _items = const [];
     _nextCursor = null;
-    notifyListeners();
+    _safeNotify();
+    // SWR — ตัวกรองว่าง: เสิร์ฟเพจเก่าจากเครื่องทันที (เปิดหน้า
+    // เห็น list เลย ไม่มี skeleton ค้าง/ออฟไลน์ก็มีของโชว์)
+    // แล้ว fetch สดมาทับต่อ
+    if (_filtersEmpty) {
+      final cached = await _service.loadCachedPlotsList();
+      if (epoch != _fetchEpoch) return;
+      if (cached != null) {
+        _items = cached.items;
+        _nextCursor = cached.nextCursor;
+        _total = cached.total;
+        _safeNotify();
+      }
+    }
     try {
       final page = await _fetch(cursor: null);
       if (epoch != _fetchEpoch) return;
@@ -138,16 +180,17 @@ class PlotActivitiesViewModel extends ChangeNotifier {
         _error = '$e'.replaceFirst('Exception: ', '');
       }
     }
+    // epoch stale → refresh ใหม่กำลังทำงาน เป็นคนเคลียร์ _loading เอง
     if (epoch != _fetchEpoch) return;
     _loading = false;
-    notifyListeners();
+    _safeNotify();
   }
 
   Future<void> loadMore() async {
     if (_nextCursor == null || _loadingMore || _loading) return;
     final epoch = _fetchEpoch;
     _loadingMore = true;
-    notifyListeners();
+    _safeNotify();
     try {
       final page = await _fetch(cursor: _nextCursor);
       // refresh มาแทรกระหว่างรอ → ผลของเพจเก่าไม่เอามาต่อ list ใหม่
@@ -159,9 +202,12 @@ class PlotActivitiesViewModel extends ChangeNotifier {
       if (epoch == _fetchEpoch) {
         _error = '$e'.replaceFirst('Exception: ', '');
       }
+    } finally {
+      // finally ไม่ใช่ tail ปกติ — return ตอน epoch stale ข้างบน
+      // ก็ต้องเคลียร์ flag ไม่งั้น _loadingMore ค้างตลอด (ปุ่มตาย)
+      _loadingMore = false;
+      _safeNotify();
     }
-    _loadingMore = false;
-    notifyListeners();
   }
 
   Future<PlotPage> _fetch({required String? cursor}) => _service.fetchPlots(
@@ -183,6 +229,12 @@ class PlotActivitiesViewModel extends ChangeNotifier {
       const Duration(milliseconds: 400),
       () => unawaited(refresh()),
     );
+  }
+
+  /// กดค้นบนคีย์บอร์ด/ไอคอนแว่นขยาย — ยิงทันทีไม่รอ debounce
+  void submitSearch() {
+    _searchDebounce?.cancel();
+    unawaited(refresh());
   }
 
   // ---------- set ฟิลเตอร์แล้วรีเฟรช ----------
@@ -221,12 +273,21 @@ class PlotActivitiesViewModel extends ChangeNotifier {
 
   void _apply(void Function() change) {
     change();
-    notifyListeners();
+    _safeNotify();
     unawaited(refresh());
+  }
+
+  bool _disposed = false;
+
+  /// fetch/timer ที่กลับมาหลังหน้าปิด — notify บน VM ที่ disposed
+  /// แล้ว crash "used after disposed" ข้ามเงียบๆ แทน
+  void _safeNotify() {
+    if (!_disposed) notifyListeners();
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _searchDebounce?.cancel();
     super.dispose();
   }

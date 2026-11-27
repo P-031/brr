@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
+import 'package:brr/core/widgets/sheet_close_button.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 
@@ -17,6 +19,7 @@ String riskDisplayName(String name) {
   if (name.contains('ต่ำ')) return '50-50';
   return name;
 }
+
 (IconData, Color, Color) riskChipStyle(String name) {
   if (name.contains('ต่ำ')) {
     return (
@@ -26,18 +29,10 @@ String riskDisplayName(String name) {
     );
   }
   if (name.contains('สูง')) {
-    return (
-      Icons.tsunami,
-      const Color(0xFFFFCDD2),
-      const Color(0xFFC62828),
-    );
+    return (Icons.tsunami, const Color(0xFFFFCDD2), const Color(0xFFC62828));
   }
   if (name.contains('กลาง')) {
-    return (
-      Icons.wb_sunny,
-      const Color(0xFFFFCC80),
-      const Color(0xFFBF4D00),
-    );
+    return (Icons.wb_sunny, const Color(0xFFFFCC80), const Color(0xFFBF4D00));
   }
   if (name.contains('50')) {
     return (
@@ -47,24 +42,12 @@ String riskDisplayName(String name) {
     );
   }
   if (name.contains('น้ำ')) {
-    return (
-      Icons.tsunami,
-      const Color(0xFFFFCDD2),
-      const Color(0xFFC62828),
-    );
+    return (Icons.tsunami, const Color(0xFFFFCDD2), const Color(0xFFC62828));
   }
   if (name.contains('แล้ง')) {
-    return (
-      Icons.wb_sunny,
-      const Color(0xFFFFCC80),
-      const Color(0xFFBF4D00),
-    );
+    return (Icons.wb_sunny, const Color(0xFFFFCC80), const Color(0xFFBF4D00));
   }
-  return (
-    Iconsax.warning_2,
-    const Color(0xFFE0E0E0),
-    const Color(0xFF616161),
-  );
+  return (Iconsax.warning_2, const Color(0xFFE0E0E0), const Color(0xFF616161));
 }
 
 /// Sheet "กำหนดเป็นจุดเสี่ยงภัยพิบัติ" — เปิดจากการ์ดจุดเสี่ยงใน
@@ -106,6 +89,9 @@ class _RiskPointSheet extends StatefulWidget {
 class _RiskPointSheetState extends State<_RiskPointSheet> {
   final _nameCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
+  // cache ไว้ตั้งแต่ init — ส่งใหม่เข้า FutureBuilder ทุก build จะ
+  // ยิง /meta/options ซ้ำทุกครั้งที่ setState (กด chip/พิมพ์ช่อง)
+  late final Future<FormOptions> _options = widget.vm.loadOptions();
   String? _type;
   int _severity = 3;
   bool _saving = false;
@@ -119,10 +105,10 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
     widget.vm.riskPoint().then((r) {
       if (r == null || !mounted) return;
       setState(() {
-        _type ??= '${r['type'] ?? ''}'.isEmpty ? null : '${r['type']}';
-        _nameCtrl.text = '${r['name'] ?? ''}';
-        _noteCtrl.text = '${r['note'] ?? ''}';
-        _severity = (r['severity'] as num?)?.toInt() ?? 3;
+        _type ??= r.type;
+        _nameCtrl.text = r.name ?? '';
+        _noteCtrl.text = r.note ?? '';
+        _severity = r.severity ?? 3;
       });
     });
   }
@@ -137,9 +123,7 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
   Future<void> _needType() => showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -147,17 +131,15 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
           const SizedBox(height: 14),
           const Text(
             'กรุณาเลือกประเภทจุดเสี่ยง',
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 18),
           SizedBox(
             width: double.infinity,
             child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.green,
-              ),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.green),
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('ตกลง', style: TextStyle(fontSize: 16)),
+              child: const Text('ตกลง', style: TextStyle(fontSize: 18)),
             ),
           ),
         ],
@@ -182,9 +164,12 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
       if (mounted) Navigator.of(context).pop(_type);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        showResultDialog(
           context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+          success: false,
+          title: 'บันทึกจุดเสี่ยงภัยไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -210,15 +195,11 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 24,
-                color: selected ? fg : Colors.black87,
-              ),
+              Icon(icon, size: 24, color: selected ? fg : Colors.black87),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  label,
+                  riskDisplayName(label),
                   style: TextStyle(
                     fontSize: 16.5,
                     fontWeight: FontWeight.bold,
@@ -270,23 +251,24 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
     );
   }
 
-  InputDecoration _fieldDeco(String hint) => InputDecoration(
-    hintText: hint,
-    hintStyle: const TextStyle(fontSize: 16.5, color: Colors.black38),
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(10),
-      borderSide: BorderSide(color: Colors.grey.shade300),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(10),
-      borderSide: BorderSide(color: _selColors.$2, width: 1.5),
-    ),
-    contentPadding: const EdgeInsets.symmetric(
-      horizontal: 14,
-      vertical: 13,
-    ),
-  );
+  InputDecoration _fieldDeco(String hint, {bool hideHint = false}) =>
+      InputDecoration(
+        hintText: hideHint ? null : hint,
+        hintStyle: const TextStyle(fontSize: 16.5, color: Colors.black38),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: Colors.grey.shade300),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: _selColors.$2, width: 1.5),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -332,11 +314,7 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
                   ],
                 ),
               ),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Iconsax.close_circle, size: 28),
-                color: Colors.black45,
-              ),
+              const SheetCloseButton(),
             ],
           ),
           const Divider(height: 26),
@@ -345,16 +323,37 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
             style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 12),
-          // ตัวเลือกประเภทจาก backend riskLevels
+          // ตัวเลือกประเภทจาก backend riskLevels — _type เก็บ label
+          // ของ backend เสมอ (PUT รับแค่นี้) ชื่อไทยใช้แค่ตอนแสดงผล
           FutureBuilder<FormOptions>(
-            future: widget.vm.loadOptions(),
+            future: _options,
             builder: (context, snap) {
-              // แสดงเป็นชื่อชนิดภัย + กลับลำดับ — น้ำท่วม(สูง)มาก่อน 50-50(ต่ำ)ท้าย
+              // กลับลำดับ — น้ำท่วม(สูง)มาก่อน 50-50(ต่ำ)ท้าย
               final levels = [
-                for (final l
-                    in snap.data?.riskLevels ?? const <String>[])
-                  riskDisplayName(l),
+                ...(snap.data?.riskLevels ?? const <String>[]),
               ].reversed.toList();
+              // normalize ค่าเดิม (local/initialType อาจเป็นชื่อแสดง
+              // เก่า เช่น "น้ำท่วม") กลับเป็น backend label — idempotent
+              if (_type != null && !levels.contains(_type)) {
+                for (final o in levels) {
+                  if (riskDisplayName(o) == _type) {
+                    _type = o;
+                    break;
+                  }
+                }
+              }
+              if (snap.connectionState != ConnectionState.done) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 10),
+                  child: Center(
+                    child: SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    ),
+                  ),
+                );
+              }
               if (levels.isEmpty) {
                 return const Text(
                   'โหลดตัวเลือกไม่สำเร็จ',
@@ -378,6 +377,7 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
           ),
           const SizedBox(height: 10),
           TextField(
+            textAlign: TextAlign.start,
             controller: _nameCtrl,
             style: const TextStyle(fontSize: 17),
             decoration: _fieldDeco('เช่น น้ำท่วม - แปลง ...'),
@@ -416,11 +416,35 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
             style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 10),
-          TextField(
-            controller: _noteCtrl,
-            maxLines: 3,
-            style: const TextStyle(fontSize: 17),
-            decoration: _fieldDeco('เช่น น้ำหลากจากคลองธรรมชาติช่วงฝนตกหนัก...'),
+          // hint วาดเองกลางกล่องแนวตั้ง (hintText ของ multiline ติด
+          // บนเสมอ) — ชิดซ้ายเหมือนเดิม ไม่จัดกลางแนวนอน
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _noteCtrl,
+            builder: (_, v, _) => Stack(
+              alignment: Alignment.centerLeft,
+              children: [
+                TextField(
+                  textAlign: TextAlign.start,
+                  controller: _noteCtrl,
+                  maxLines: 3,
+                  style: const TextStyle(fontSize: 17),
+                  decoration: _fieldDeco(
+                    'เช่น น้ำหลากจากคลองธรรมชาติช่วงฝนตกหนัก...',
+                    hideHint: true,
+                  ),
+                ),
+                if (v.text.isEmpty)
+                  const IgnorePointer(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 14),
+                      child: Text(
+                        'เช่น น้ำหลากจากคลองธรรมชาติช่วงฝนตกหนัก...',
+                        style: TextStyle(fontSize: 16.5, color: Colors.black38),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 22),
           Row(

@@ -1,10 +1,12 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:provider/provider.dart';
 
 import 'package:brr/core/services/api_client.dart';
+import 'package:brr/features/auth/models/user_profile.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
+import 'package:brr/features/map/data/satellite_thumb_service.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/sat_thumb.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 import 'package:brr/features/map/models/measurement_result.dart';
 
@@ -20,12 +22,19 @@ class DraftsViewModel extends ChangeNotifier {
   /// สร้างจาก session api — view ส่งแค่นี้ ไม่ต้องเห็น ParcelService
   DraftsViewModel.forApi(ApiClient? api) : this(ParcelService(api));
 
-  /// หยิบ ApiClient จาก Provider ที่ root — view ไม่ต้องถือ
-  /// type ของชั้น data ส่งต่อเอง (MVVM)
-  factory DraftsViewModel.forContext(BuildContext context) =>
-      DraftsViewModel.forApi(context.read<ApiClient>());
-
   final ParcelService _service;
+
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _safeNotify() {
+    if (!_disposed) notifyListeners();
+  }
 
   List<Parcel> _drafts = const [];
   bool _loading = true;
@@ -42,7 +51,7 @@ class DraftsViewModel extends ChangeNotifier {
   set statusFilter(String v) {
     _statusFilter = v;
     _shown = pageSize;
-    notifyListeners();
+    _safeNotify();
   }
 
   /// รายการตามฟิลเตอร์ที่เลือก — ร่างเก่าไม่มี status = ยังไม่ยืนยัน
@@ -71,11 +80,15 @@ class DraftsViewModel extends ChangeNotifier {
 
   void loadMore() {
     _shown += pageSize;
-    notifyListeners();
+    _safeNotify();
   }
 
   /// id ของร่างที่กำลังยืนยัน/แก้ไขอยู่ — ปิดปุ่มใบนั้นกันกดซ้ำ
   String? get busyId => _busyId;
+
+  /// loader รูปดาวเทียมให้ widget SatelliteThumb — view ผูกเข้า
+  /// widget ไม่เห็นชั้น data ตรงๆ
+  SatThumbLoader get satThumb => SatelliteThumbService.load;
 
   /// fetcher ของหน้าฟอร์มแก้ไขร่าง — ส่งต่อ service เหมือน
   /// MapViewModel ทำให้หน้าบันทึกการวัด
@@ -86,10 +99,10 @@ class DraftsViewModel extends ChangeNotifier {
   /// โหลดรายการร่างใหม่ — เรียกตอนเข้าหน้าและหลังลบ/ยืนยัน
   Future<void> refresh() async {
     _loading = true;
-    notifyListeners();
+    _safeNotify();
     _drafts = await _service.fetchDrafts();
     _loading = false;
-    notifyListeners();
+    _safeNotify();
   }
 
   /// true เมื่อมีร่างถูกลบ/ยืนยันระหว่างเปิดหน้า — view pop ค่านี้
@@ -111,41 +124,41 @@ class DraftsViewModel extends ChangeNotifier {
   Future<String?> confirm(Parcel p) {
     return _save(
       p,
-      (service, points) => service.createParcel(
-        name: p.name,
-        variety: p.variety ?? '',
-        productionYear: p.productionYear ?? _s(p, 'productionYear'),
-        officerName: _s(p, 'officerName'),
-        project: _s(p, 'project'),
-        farmerName: _s(p, 'farmerName'),
-        farmerId: _s(p, 'farmerId'),
-        caneGroup: _s(p, 'caneGroup'),
-        zone: _s(p, 'zone'),
-        province: _s(p, 'province'),
-        district: _s(p, 'district'),
-        subdistrict: _s(p, 'subdistrict'),
-        village: _s(p, 'village'),
-        rootNo: _s(p, 'rootNo'),
-        sequenceNo: _s(p, 'sequenceNo'),
-        prevPlotNo: _s(p, 'prevPlotNo'),
-        caneType: _s(p, 'caneType'),
-        caneVariety: _s(p, 'caneVariety'),
-        ownership: _s(p, 'ownership'),
-        terrain: _s(p, 'terrain'),
-        hasLoss: _s(p, 'hasLoss'),
-        lossRai: '${p.meta?['lossRai'] ?? ''}'.isEmpty
-            ? null
-            : '${p.meta?['lossRai']}',
-        targetYield: '${p.meta?['targetYield'] ?? ''}'.isEmpty
-            ? null
-            : '${p.meta?['targetYield']}',
-        note: _s(p, 'note'),
-        photos: [for (final x in p.meta?['photos'] as List? ?? const []) '$x'],
-        points: points,
-        survey: _surveyOf(p),
-      ),
+      (points) async {
+        final id = await _service.ensureClientId(p);
+        return _service.createParcel(
+          id: id,
+          name: p.name,
+          variety: p.variety ?? '',
+          productionYear: p.productionYear ?? _s(p, 'productionYear'),
+          officerName: _s(p, 'officerName'),
+          project: _s(p, 'project'),
+          farmerName: _s(p, 'farmerName'),
+          farmerId: _s(p, 'farmerId'),
+          caneGroup: _s(p, 'caneGroup'),
+          zone: _s(p, 'zone'),
+          province: _s(p, 'province'),
+          district: _s(p, 'district'),
+          subdistrict: _s(p, 'subdistrict'),
+          village: _s(p, 'village'),
+          rootNo: _s(p, 'rootNo'),
+          sequenceNo: _s(p, 'sequenceNo'),
+          prevPlotNo: _s(p, 'prevPlotNo'),
+          caneType: _s(p, 'caneType'),
+          caneVariety: _s(p, 'caneVariety'),
+          ownership: _s(p, 'ownership'),
+          terrain: _s(p, 'terrain'),
+          hasLoss: _s(p, 'hasLoss'),
+          lossRai: p.meta?.lossRai,
+          targetYield: p.meta?.targetYield,
+          note: _s(p, 'note'),
+          photos: _photosOf(p),
+          points: points,
+          survey: _surveyOf(p),
+        );
+      },
       confirm: true,
-      photos: [for (final x in p.meta?['photos'] as List? ?? const []) '$x'],
+      photos: _photosOf(p),
     );
   }
 
@@ -155,35 +168,39 @@ class DraftsViewModel extends ChangeNotifier {
   Future<String?> applyEdit(Parcel old, MeasurementResult r) {
     return _save(
       old,
-      (service, points) => service.createParcel(
-        name: r.name,
-        productionYear: r.productionYear,
-        officerName: r.officerName,
-        project: r.project,
-        farmerName: r.farmerName,
-        farmerId: r.farmerId,
-        caneGroup: r.caneGroup,
-        zone: r.zone,
-        province: r.province,
-        district: r.district,
-        subdistrict: r.subdistrict,
-        village: r.village,
-        rootNo: r.rootNo,
-        sequenceNo: r.sequenceNo,
-        prevPlotNo: r.prevPlotNo,
-        caneType: r.caneType,
-        caneVariety: r.caneVariety,
-        ownership: r.ownership,
-        terrain: r.terrain,
-        hasLoss: r.hasLoss,
-        lossRai: r.lossRai,
-        targetYield: r.targetYield,
-        note: r.note,
-        photos: r.photos,
-        draft: r.draft,
-        points: points,
-        survey: _surveyOf(old),
-      ),
+      (points) async {
+        final id = await _service.ensureClientId(old);
+        return _service.createParcel(
+          id: id,
+          name: r.name,
+          productionYear: r.productionYear,
+          officerName: r.officerName,
+          project: r.project,
+          farmerName: r.farmerName,
+          farmerId: r.farmerId,
+          caneGroup: r.caneGroup,
+          zone: r.zone,
+          province: r.province,
+          district: r.district,
+          subdistrict: r.subdistrict,
+          village: r.village,
+          rootNo: r.rootNo,
+          sequenceNo: r.sequenceNo,
+          prevPlotNo: r.prevPlotNo,
+          caneType: r.caneType,
+          caneVariety: r.caneVariety,
+          ownership: r.ownership,
+          terrain: r.terrain,
+          hasLoss: r.hasLoss,
+          lossRai: r.lossRai,
+          targetYield: r.targetYield,
+          note: r.note,
+          photos: r.photos,
+          draft: r.draft,
+          points: points,
+          survey: _surveyOf(old),
+        );
+      },
       // ส่งจริง → ร่างเดิมกลายเป็น "ยืนยันแล้ว"; บันทึกร่างใหม่
       // → ลบตัวเก่า (ถูกร่างใหม่แทนแล้ว)
       confirm: !r.draft,
@@ -198,7 +215,7 @@ class DraftsViewModel extends ChangeNotifier {
       final n = await _service.downloadRiskPoints();
       return n == 0 ? 'ดาวน์โหลดแล้วแต่ไม่มีข้อมูลจุดเสี่ยง' : null;
     } catch (e) {
-      return '$e';
+      return '$e'.replaceFirst('Exception: ', '');
     }
   }
 
@@ -208,18 +225,37 @@ class DraftsViewModel extends ChangeNotifier {
     return Map<String, Object?>.from(raw);
   }
 
+  /// meta.photos จาก backend/เครื่องอาจไม่ใช่ List เสมอ
+  /// (field ผิดชนิด) — cast ดิบจะพังทั้งหน้ารายการ
+  static List<String> _photosOf(Parcel p) {
+    final raw = p.meta?.photos;
+    return raw == null ? const [] : [for (final x in raw) '$x'];
+  }
+
   /// สร้าง parcel ผ่าน callback → สำเร็จแล้วจัดการร่างต้นทาง
   /// (ยืนยัน = stamp confirmed; แก้ไข = ลบทิ้งเพราะถูกแทนด้วยร่างใหม่)
+  /// callback ปิดล้อม _service ไว้ใน VM — ไม่รั่วชนิด service ออกนอกชั้น
   Future<String?> _save(
     Parcel source,
-    Future<Parcel> Function(ParcelService, List<LatLng>) create, {
+    Future<Parcel> Function(List<LatLng>) create, {
     bool confirm = false,
     List<String> photos = const [],
   }) async {
     _busyId = source.id;
-    notifyListeners();
+    _safeNotify();
     try {
-      final created = await create(_service, source.points);
+      final created = await create(source.points);
+      if (confirm && created.isDraft) {
+        // POST หลุดกลางทาง → createParcel fallback สร้างร่างสำเนา
+        // server ไม่เคยได้รับ — ห้าม stamp "ยืนยันแล้ว" เดี๋ยว user
+        // เข้าใจว่าขึ้นระบบแล้ว: เก็บร่างใหม่ (ข้อมูลล่าสุด + clientId
+        // เดิม) แทนต้นทาง แล้วบอกตรงๆ ว่าให้ยืนยันใหม่ตอนเน็ตกลับ
+        if (created.id != source.id) await _service.removeDraft(source.id);
+        _changed = true;
+        await refresh();
+        return 'ส่งขึ้นเซิร์ฟเวอร์ไม่ได้ — บันทึกเป็นฉบับร่างไว้แล้ว '
+            'ยืนยันใหม่ได้ภายหลัง';
+      }
       if (confirm) {
         // รูปประกอบการวัดไม่มี endpoint อัปโหลด — เก็บเป็น activity
         // draft ผูกกับแปลงจริงที่สร้าง กันรูปหายเงียบๆ ตอนยืนยัน
@@ -240,20 +276,18 @@ class DraftsViewModel extends ChangeNotifier {
       await refresh();
       return null;
     } catch (e) {
-      return '$e';
+      return '$e'.replaceFirst('Exception: ', '');
     } finally {
       _busyId = null;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
-  static String? _s(Parcel p, String k) {
-    final v = '${p.meta?[k] ?? ''}';
-    return v.isEmpty ? null : v;
-  }
+  static String? _s(Parcel p, String k) => p.meta?.str(k);
 
   /// VM ของ flow ข้อมูลแปลง — view ใช้เปิด info sheet/หน้ารายละเอียด
-  /// โดยไม่แตะ ParcelService ตรงๆ (draft → detail resolve null)
-  ParcelDetailViewModel detailVmFor(Parcel p) =>
-      ParcelDetailViewModel(parcel: p, service: _service);
+  /// โดยไม่แตะ ParcelService ตรงๆ (draft → detail resolve null);
+  /// รับ session user จาก caller
+  ParcelDetailViewModel detailVmFor(UserProfile? user, Parcel p) =>
+      ParcelDetailViewModel(parcel: p, service: _service, user: user);
 }

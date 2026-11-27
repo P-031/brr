@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
+import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/core/widgets/option_popup.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
+import 'package:brr/features/map/models/plot_detail.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 
 /// หน้าในเมนู ⋮ ของรายละเอียดแปลง — ตาม ref แอปจริง สีตามธีมแอป
@@ -30,26 +34,24 @@ class _ParcelCtx {
 
   /// รหัสแปลง = เลข #NNN ท้ายชื่อ (schema ไม่มีฟิลด์ code แยก)
   final String? plotCode;
-  final Map meta;
+  final ParcelMeta meta;
   final String? farmerName;
   final String? farmerCode;
   final String areaText;
   final String? status;
 
-  factory _ParcelCtx.of(Parcel p, Map<String, dynamic>? detail) {
-    final meta =
-        (detail?['meta'] as Map<String, dynamic>?) ?? p.meta ?? const {};
-    final farmer = detail?['farmer'] as Map<String, dynamic>?;
-    final areaMap = detail?['area'] as Map<String, dynamic>?;
-    final rai = (areaMap?['raiDecimal'] as num?)?.toDouble() ?? p.areaRai;
+  factory _ParcelCtx.of(Parcel p, PlotDetail? detail) {
+    final meta = detail?.meta ?? p.meta ?? const ParcelMeta();
+    final farmer = detail?.farmer;
+    final rai = detail?.area?.raiDecimal ?? p.areaRai;
     return _ParcelCtx(
       landNo: p.landNo,
       plotCode: p.plotCode,
       meta: meta,
-      farmerName: _str(farmer?['displayName']) ?? p.owner,
-      farmerCode: _str(farmer?['username']) ?? _str(farmer?['id']),
+      farmerName: farmer?.displayName ?? p.owner,
+      farmerCode: farmer?.username ?? farmer?.id,
       areaText: rai.toStringAsFixed(2),
-      status: _str(p.status) ?? _str(detail?['status']),
+      status: _str(p.status) ?? detail?.status,
     );
   }
 
@@ -58,7 +60,7 @@ class _ParcelCtx {
     return (v == null || s.isEmpty) ? null : s;
   }
 
-  String? metaStr(String k) => _str(meta[k]);
+  String? metaStr(String k) => meta.str(k);
 }
 
 /// แถบเทาสรุปแปลง — label ซ้าย / value ขวา (เดิมเขียวเข้ม)
@@ -141,16 +143,30 @@ class _EditRouteSeqViewState extends State<EditRouteSeqView> {
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
-      await widget.vm.updateRouteSeq(
+      final queued = await widget.vm.updateRouteSeq(
         rootNo: _root.text.trim(),
         sequenceNo: _seq.text.trim(),
       );
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) {
+        if (queued) {
+          await showResultDialog(
+            context,
+            success: true,
+            title: 'บันทึกไว้ในเครื่องแล้ว',
+            message: 'จะส่งเมื่อออนไลน์',
+          );
+          if (!mounted) return;
+        }
+        Navigator.of(context).pop(true);
+      }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        await showResultDialog(
           context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+          success: false,
+          title: 'บันทึกไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -161,11 +177,8 @@ class _EditRouteSeqViewState extends State<EditRouteSeqView> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF4F4F4),
-      appBar: AppBar(
-        backgroundColor: AppColors.green,
-        title: const Text('แก้ไข รูท & ลำดับ'),
-      ),
-      body: FutureBuilder<Map<String, dynamic>?>(
+      appBar: brrAppBar('แก้ไข รูท & ลำดับ'),
+      body: FutureBuilder<PlotDetail?>(
         future: widget.vm.detail,
         builder: (context, snap) {
           final ctx = _ParcelCtx.of(widget.vm.parcel, snap.data);
@@ -189,10 +202,7 @@ class _EditRouteSeqViewState extends State<EditRouteSeqView> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Column(
-                  children: [
-                    _field('รูท', _root),
-                    _field('ลำดับ', _seq),
-                  ],
+                  children: [_field('รูท', _root), _field('ลำดับ', _seq)],
                 ),
               ),
               const SizedBox(height: 18),
@@ -221,40 +231,45 @@ class _EditRouteSeqViewState extends State<EditRouteSeqView> {
     );
   }
 
-  /// แถว label + ช่องเส้นใต้ตาม ref — text รับได้ทั้งเลขไทย/อังกฤษ
-  /// ขอบใต้ช่องเปลี่ยนเป็นสีทองตอนโฟกัส
+  /// label อยู่บน + ช่องพิมพ์ในกรอบเต็มความกว้าง — text รับได้
+  /// ทั้งเลขไทย/อังกฤษ ขอบเปลี่ยนเป็นสีทองตอนโฟกัส
   Widget _field(String label, TextEditingController ctrl) {
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: 70,
-          child: Text(
-            '$label :',
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: Colors.black87,
-            ),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
           ),
         ),
-        Expanded(
-          child: TextField(
-            controller: ctrl,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 16.5,
-              fontWeight: FontWeight.bold,
-              color: Colors.black87,
+        const SizedBox(height: 6),
+        TextField(
+          controller: ctrl,
+          textAlign: TextAlign.start,
+          style: const TextStyle(
+            fontSize: 16.5,
+            fontWeight: FontWeight.bold,
+            color: Colors.black87,
+          ),
+          cursorColor: AppColors.gold,
+          decoration: InputDecoration(
+            isDense: true,
+            filled: true,
+            fillColor: Colors.grey.shade100,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 10,
             ),
-            cursorColor: AppColors.gold,
-            decoration: const InputDecoration(
-              isDense: true,
-              enabledBorder: UnderlineInputBorder(
-                borderSide: BorderSide(color: Colors.black38),
-              ),
-              focusedBorder: UnderlineInputBorder(
-                borderSide: BorderSide(color: AppColors.gold, width: 2),
-              ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: Colors.grey.shade300),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: AppColors.gold, width: 2),
             ),
           ),
         ),
@@ -266,11 +281,7 @@ class _EditRouteSeqViewState extends State<EditRouteSeqView> {
 /// base ของหน้าคำขอ 2 หน้า — โหลด options จาก backend + scaffold
 /// พื้นเทา + header card
 abstract class _RequestViewBase extends StatefulWidget {
-  const _RequestViewBase({
-    super.key,
-    required this.vm,
-    required this.title,
-  });
+  const _RequestViewBase({super.key, required this.vm, required this.title});
 
   final ParcelDetailViewModel vm;
   final String title;
@@ -300,9 +311,7 @@ abstract class _RequestViewBaseState<T extends _RequestViewBase>
     if (value == null || _sending) return;
     final blocker = submitBlocker;
     if (blocker != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(blocker)));
+      await showResultDialog(context, success: false, title: blocker);
       return;
     }
     setState(() => _sending = true);
@@ -313,13 +322,16 @@ abstract class _RequestViewBaseState<T extends _RequestViewBase>
         fields: requestFields,
       );
       if (mounted) {
-        Navigator.of(context).pop('ส่งคำขอสำเร็จ — สถานะ: $status');
+        Navigator.of(context).pop('ส่งคำขอสำเร็จ\nสถานะ: $status');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        await showResultDialog(
           context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+          success: false,
+          title: 'ส่งคำขอไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
+        );
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -360,18 +372,13 @@ abstract class _RequestViewBaseState<T extends _RequestViewBase>
           context,
           title: hint,
           labels: shown,
-          selectedIndex: current == null
-              ? null
-              : options.indexOf(current),
+          selectedIndex: current == null ? null : options.indexOf(current),
         );
         if (i == null) return;
         (onChanged ?? (v) => setState(() => _selected = v))(options[i]);
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 14,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(12),
@@ -390,7 +397,11 @@ abstract class _RequestViewBaseState<T extends _RequestViewBase>
                 ),
               ),
             ),
-            const Icon(Iconsax.arrow_circle_down, size: 28, color: Colors.black87),
+            const Icon(
+              Iconsax.arrow_circle_down,
+              size: 28,
+              color: Colors.black87,
+            ),
           ],
         ),
       ),
@@ -401,11 +412,8 @@ abstract class _RequestViewBaseState<T extends _RequestViewBase>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF4F4F4),
-      appBar: AppBar(
-        backgroundColor: AppColors.green,
-        title: Text(widget.title),
-      ),
-      body: FutureBuilder<Map<String, dynamic>?>(
+      appBar: brrAppBar(widget.title),
+      body: FutureBuilder<PlotDetail?>(
         future: widget.vm.detail,
         builder: (context, snap) {
           final ctx = _ParcelCtx.of(widget.vm.parcel, snap.data);
@@ -430,8 +438,7 @@ class StatusRequestView extends _RequestViewBase {
   State<StatusRequestView> createState() => _StatusRequestViewState();
 }
 
-class _StatusRequestViewState
-    extends _RequestViewBaseState<StatusRequestView> {
+class _StatusRequestViewState extends _RequestViewBaseState<StatusRequestView> {
   String? _reason;
   List<String> _activeReasons = const [];
 
@@ -460,8 +467,7 @@ class _StatusRequestViewState
         _selected ??= opts.contains(ctx.status)
             ? ctx.status
             : (opts.isNotEmpty ? opts.first : null);
-        final reasons =
-            snap.data?.statusReasons[_selected] ?? const <String>[];
+        final reasons = snap.data?.statusReasons[_selected] ?? const <String>[];
         _activeReasons = reasons;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -541,6 +547,10 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
   final _plotCodeCtrl = TextEditingController();
   FarmerRef? _newFarmer;
   List<FarmerRef>? _farmers;
+  // การ์ด "แก้ปีการผลิต" / "แก้เขต"
+  String? _newYear;
+  String? _newZone;
+  late final Future<List<String>> _years = widget.vm.loadYears();
 
   @override
   void dispose() {
@@ -551,19 +561,36 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
   @override
   String get requestKind => 'edit';
 
+  /// ประเภทคำขอที่เลือก → การ์ดย่อย — backend seed ชื่อ 'แก้ประเภทอ้อย'
+  /// (ไม่มี "ไข") แต่ label อาจเพี้ยนได้อีก เช็กแบบ contains ทุกจุด
+  /// ไม่งั้นการ์ดไม่เด้งและ payload ส่งว่างเปล่า
+  String? get _editSection {
+    final v = _selected;
+    if (v == null) return null;
+    if (v.contains('ประเภทอ้อย')) return 'caneType';
+    if (v.contains('ชาวไร')) return 'farmer';
+    if (v.contains('ปีการผลิต')) return 'year';
+    if (v.contains('เขต')) return 'zone';
+    return null;
+  }
+
   /// payload เพิ่มเติมตามประเภทคำขอ — backend เก็บลง PlotRequest.payload
   @override
   Map<String, String?>? get requestFields {
-    if (_selected == 'แก้ไขประเภทอ้อย') {
-      return {'canePlantMode': _caneMode, 'caneTypeNew': _caneTypeNew};
-    }
-    if (_selected == 'แก้ไขชาวไร') {
-      final code = _plotCodeCtrl.text.trim();
-      return {
-        'newPlotCode': code.isEmpty ? null : code,
-        'newFarmer': _newFarmer?.name,
-        'newFarmerId': _newFarmer?.id,
-      };
+    switch (_editSection) {
+      case 'caneType':
+        return {'canePlantMode': _caneMode, 'caneTypeNew': _caneTypeNew};
+      case 'farmer':
+        final code = _plotCodeCtrl.text.trim();
+        return {
+          'newPlotCode': code.isEmpty ? null : code,
+          'newFarmer': _newFarmer?.name,
+          'newFarmerId': _newFarmer?.id,
+        };
+      case 'year':
+        return {'newProductionYear': _newYear};
+      case 'zone':
+        return {'newZone': _newZone};
     }
     return null;
   }
@@ -571,17 +598,27 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
   /// การ์ดที่โผล่แล้วต้องกรอกครบก่อนส่ง
   @override
   String? get submitBlocker {
-    if (_selected == 'แก้ไขประเภทอ้อย') {
-      if (_caneMode == null) return 'กรุณาเลือกประเภทอ้อยหลักใหม่';
-      if (_caneTypeNew == null) {
-        return 'กรุณาเลือกประเภทอ้อย$_caneMode';
-      }
-    }
-    if (_selected == 'แก้ไขชาวไร') {
-      if (_plotCodeCtrl.text.trim().isEmpty) {
-        return 'กรุณากรอกรหัสแปลงใหม่';
-      }
-      if (_newFarmer == null) return 'กรุณาเลือกชาวไร่คนใหม่';
+    switch (_editSection) {
+      case 'caneType':
+        if (_caneMode == null) return 'กรุณาเลือกประเภทอ้อยหลักใหม่';
+        if (_caneTypeNew == null) {
+          return 'กรุณาเลือกประเภทอ้อย$_caneMode';
+        }
+      case 'farmer':
+        final code = _plotCodeCtrl.text.trim();
+        if (code.isEmpty) {
+          return 'กรุณากรอกรหัสแปลงใหม่';
+        }
+        // backend บังคับ newPlotCode เป็นตัวเลข ≤10 หลัก — เช็กก่อน
+        // ส่งไม่งั้นคำขอโดน 400 ทั้งที่กรอกครบแล้ว
+        if (!RegExp(r'^\d{1,10}$').hasMatch(code)) {
+          return 'รหัสแปลงต้องเป็นตัวเลข (ไม่เกิน 10 หลัก)';
+        }
+        if (_newFarmer == null) return 'กรุณาเลือกชาวไร่คนใหม่';
+      case 'year':
+        if (_newYear == null) return 'กรุณาเลือกปีการผลิตใหม่';
+      case 'zone':
+        if (_newZone == null) return 'กรุณาเลือกเขตใหม่';
     }
     return null;
   }
@@ -591,6 +628,8 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
     _caneMode = null;
     _caneTypeNew = null;
     _newFarmer = null;
+    _newYear = null;
+    _newZone = null;
     _plotCodeCtrl.clear();
   }
 
@@ -633,9 +672,9 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
         farmers = _farmers ??= await widget.vm.loadFarmers();
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('$e')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+          );
         }
         return;
       }
@@ -646,7 +685,10 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
         labels: [for (final f in farmers) f.name],
         selectedIndex: _newFarmer == null
             ? null
-            : farmers.indexWhere((f) => f.id == _newFarmer!.id),
+            : () {
+                final i = farmers.indexWhere((f) => f.id == _newFarmer!.id);
+                return i < 0 ? null : i;
+              }(),
         searchHint: 'ค้นหาชาวไร่',
       );
       if (i != null) setState(() => _newFarmer = farmers[i]);
@@ -666,9 +708,7 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 15,
-                color: _newFarmer == null
-                    ? Colors.black45
-                    : Colors.black87,
+                color: _newFarmer == null ? Colors.black45 : Colors.black87,
               ),
             ),
           ),
@@ -790,15 +830,14 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
               dropdown(
                 opts,
                 display: [
-                  for (var i = 0; i < opts.length; i++)
-                    '${i + 1}. ${opts[i]}',
+                  for (var i = 0; i < opts.length; i++) '${i + 1}. ${opts[i]}',
                 ],
                 onChanged: (v) => setState(() {
                   _selected = v;
                   _resetSub();
                 }),
               ),
-              if (_selected == 'แก้ไขประเภทอ้อย') ...[
+              if (_editSection == 'caneType') ...[
                 const SizedBox(height: 14),
                 _subCard('กรอกข้อมูลประเภทอ้อยใหม่', [
                   _subLabel('ประเภทอ้อยหลักใหม่'),
@@ -822,17 +861,17 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
                       value: _caneTypeNew,
                       bindSelected: false,
                       hint: 'เลือกประเภทอ้อย$_caneMode',
-                      onChanged: (v) =>
-                          setState(() => _caneTypeNew = v),
+                      onChanged: (v) => setState(() => _caneTypeNew = v),
                     ),
                   ],
                 ]),
               ],
-              if (_selected == 'แก้ไขชาวไร') ...[
+              if (_editSection == 'farmer') ...[
                 const SizedBox(height: 14),
                 _subCard('แก้ไขข้อมูลชาวไร่และแปลง', [
                   _subLabel('รหัสแปลงใหม่'),
                   TextField(
+                    textAlign: TextAlign.start,
                     controller: _plotCodeCtrl,
                     decoration: InputDecoration(
                       hintText: 'กรอกรหัสแปลงใหม่',
@@ -849,6 +888,35 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
                   const SizedBox(height: 12),
                   _subLabel('ชาวไร่คนใหม่'),
                   _farmerField(),
+                ]),
+              ],
+              if (_editSection == 'year') ...[
+                const SizedBox(height: 14),
+                _subCard('กรอกข้อมูลปีการผลิตใหม่', [
+                  _subLabel('ปีการผลิตใหม่'),
+                  FutureBuilder<List<String>>(
+                    future: _years,
+                    builder: (context, snap) => dropdown(
+                      snap.data ?? const [],
+                      value: _newYear,
+                      bindSelected: false,
+                      hint: 'เลือกปีการผลิตใหม่',
+                      onChanged: (v) => setState(() => _newYear = v),
+                    ),
+                  ),
+                ]),
+              ],
+              if (_editSection == 'zone') ...[
+                const SizedBox(height: 14),
+                _subCard('กรอกข้อมูลเขตใหม่', [
+                  _subLabel('เขตใหม่'),
+                  dropdown(
+                    snap.data?.zones ?? const [],
+                    value: _newZone,
+                    bindSelected: false,
+                    hint: 'เลือกเขตใหม่',
+                    onChanged: (v) => setState(() => _newZone = v),
+                  ),
                 ]),
               ],
             ],
@@ -869,11 +937,7 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                Iconsax.warning_2,
-                color: Color(0xFFD6336C),
-                size: 22,
-              ),
+              const Icon(Iconsax.warning_2, color: Color(0xFFD6336C), size: 22),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -930,8 +994,7 @@ class GroupRequestView extends _RequestViewBase {
   State<GroupRequestView> createState() => _GroupRequestViewState();
 }
 
-class _GroupRequestViewState
-    extends _RequestViewBaseState<GroupRequestView> {
+class _GroupRequestViewState extends _RequestViewBaseState<GroupRequestView> {
   String? _maintain;
   String? _harvest;
 
@@ -945,19 +1008,19 @@ class _GroupRequestViewState
     try {
       final status = await widget.vm.submitRequest(
         kind: requestKind,
-        fields: {
-          'maintainGroup': _maintain,
-          'harvestGroup': _harvest,
-        },
+        fields: {'maintainGroup': _maintain, 'harvestGroup': _harvest},
       );
       if (mounted) {
-        Navigator.of(context).pop('ส่งคำขอสำเร็จ — สถานะ: $status');
+        Navigator.of(context).pop('ส่งคำขอสำเร็จ\nสถานะ: $status');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        await showResultDialog(
           context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+          success: false,
+          title: 'ส่งคำขอไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
+        );
       }
     } finally {
       if (mounted) setState(() => _sending = false);

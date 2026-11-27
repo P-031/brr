@@ -12,6 +12,10 @@ import 'package:brr/core/services/api_client.dart';
 import 'package:brr/features/auth/data/auth_service.dart';
 import 'package:brr/features/auth/data/avatar_store.dart';
 import 'package:brr/features/auth/data/session_store.dart';
+import 'package:brr/features/map/data/parcel_local_store.dart';
+import 'package:brr/features/map/data/parcel_service.dart';
+import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
+import 'package:brr/features/notifications/viewmodels/notifications_viewmodel.dart';
 
 enum AuthStatus { restoring, unauthenticated, authenticating, authenticated }
 
@@ -52,6 +56,14 @@ class AuthViewModel extends ChangeNotifier {
   bool get isBusy => _status == AuthStatus.authenticating;
   String? get error => _error;
 
+  /// ล้าง error เมื่อผู้ใช้เริ่มแก้ข้อมูลในช่อง — ให้กรอบแดง/
+  /// แจ้งเตือนหายไปโดยไม่ต้องรอ submit รอบถัดไป
+  void clearError() {
+    if (_error == null) return;
+    _error = null;
+    notifyListeners();
+  }
+
   /// Which login field the error belongs to ('username'/'password').
   /// TODO: populated from backend/Keycloak field-error details later;
   /// null for now.
@@ -69,10 +81,9 @@ class AuthViewModel extends ChangeNotifier {
     if (s == null) return;
     // Persist the picked photo first so the stored path points at a
     // durable copy, not the picker cache.
-    final saved =
-        photoPath != null
-            ? await _avatars.persist(photoPath, s.user.username)
-            : null;
+    final saved = photoPath != null
+        ? await _avatars.persist(photoPath, s.user.username)
+        : null;
     final u = s.user.copyWith(
       email: email,
       phone: phone,
@@ -117,8 +128,12 @@ class AuthViewModel extends ChangeNotifier {
         'newPassword': newPassword,
       });
       if (res.statusCode == 204) return null;
-      final body = jsonDecode(res.body);
-      if (body is Map && body['error'] is String) return body['error'] as String;
+      try {
+        final body = jsonDecode(res.body);
+        if (body is Map && body['error'] is String) {
+          return body['error'] as String;
+        }
+      } catch (_) {}
       return 'เปลี่ยนรหัสผ่านไม่สำเร็จ (${res.statusCode})';
     } catch (_) {
       return 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้';
@@ -137,7 +152,7 @@ class AuthViewModel extends ChangeNotifier {
     final expiry = session.accessTokenExpiry;
     final fresh = expiry == null || expiry.isBefore(DateTime.now());
     if (fresh && session.refreshToken != null) {
-      await refresh();
+      await _refreshDedup();
     }
     final token = _session?.accessToken;
     return (token == null || token.isEmpty) ? null : token;
@@ -168,14 +183,14 @@ class AuthViewModel extends ChangeNotifier {
     }
     try {
       _session = await _attachPhoto(
-        await _auth.refresh(
-          saved.refreshToken,
-          fallbackIdToken: saved.idToken,
-        ),
+        await _auth.refresh(saved.refreshToken, fallbackIdToken: saved.idToken),
       );
+      await ParcelLocalStore.setUserScope(_session!.user.id);
       _status = AuthStatus.authenticated;
       _offline = false;
       await _store.save(_session!);
+      unawaited(NotificationsViewModel.refreshBadge(api));
+      unawaited(FailedEditsViewModel.seedCountFor(api));
     } on AuthException {
       // Server rejected the refresh token — really signed out.
       await _clear();
@@ -195,6 +210,7 @@ class AuthViewModel extends ChangeNotifier {
             ),
           ),
         );
+        await ParcelLocalStore.setUserScope(_session!.user.id);
         _status = AuthStatus.authenticated;
         _offline = true;
       } else {
@@ -213,15 +229,23 @@ class AuthViewModel extends ChangeNotifier {
       _session = await _attachPhoto(
         await _auth.loginWithPassword(username, password),
       );
+      await ParcelLocalStore.setUserScope(_session!.user.id);
       _status = AuthStatus.authenticated;
       await _store.save(_session!);
       await _remember(_session!);
+      unawaited(NotificationsViewModel.refreshBadge(api));
+      unawaited(FailedEditsViewModel.seedCountFor(api));
+      // prewarm options ลงแคชเครื่อง — picker ในฟอร์มทั้งหมด
+      // มีตัวเลือกพร้อมแม้ลงพื้นที่แล้วเน็ตหลุด
+      unawaited(ParcelService(api).fetchOptions());
     } on AuthException catch (e) {
       _status = AuthStatus.unauthenticated;
       _error = e.message;
     } catch (e) {
       _status = AuthStatus.unauthenticated;
-      _error = 'เข้าสู่ระบบไม่สำเร็จ: $e';
+      _error =
+          'เข้าสู่ระบบไม่สำเร็จ: '
+          '${'$e'.replaceFirst('Exception: ', '')}';
     }
     notifyListeners();
   }
@@ -240,9 +264,13 @@ class AuthViewModel extends ChangeNotifier {
           fallbackIdToken: account.idToken,
         ),
       );
+      await ParcelLocalStore.setUserScope(_session!.user.id);
       _status = AuthStatus.authenticated;
       await _store.save(_session!);
       await _remember(_session!);
+      unawaited(NotificationsViewModel.refreshBadge(api));
+      unawaited(FailedEditsViewModel.seedCountFor(api));
+      unawaited(ParcelService(api).fetchOptions());
     } on AuthException {
       savedAccounts.removeWhere((a) => a.username == account.username);
       _store.saveAccounts(savedAccounts);
@@ -250,7 +278,9 @@ class AuthViewModel extends ChangeNotifier {
       _error = 'เซสชันของ ${account.username} หมดอายุ กรุณาเข้าสู่ระบบใหม่';
     } catch (e) {
       _status = AuthStatus.unauthenticated;
-      _error = 'เข้าสู่ระบบไม่สำเร็จ: $e';
+      _error =
+          'เข้าสู่ระบบไม่สำเร็จ: '
+          '${'$e'.replaceFirst('Exception: ', '')}';
     }
     notifyListeners();
   }
@@ -274,15 +304,33 @@ class AuthViewModel extends ChangeNotifier {
     // server-side, or saved accounts' refresh tokens would die too
     // and the account picker on the login screen would be useless.
     await _clear();
+    // badge "ดูแล้ว" เป็นสถานะตามผู้ใช้ — ล้างไม่ให้คนถัดไปบนเครื่อง
+    // เดียวกันเห็น badge ตามการดูของคนก่อน (ร่าง/คิวส่งไม่แตะ)
+    unawaited(ParcelService.clearActivitySeen());
     notifyListeners();
   }
+
+  /// สถานะเน็ตล่าสุดที่ listener เห็น — ใช้ตรวจจังหวะ
+  /// offline→online (ไม่ใช่แค่สลับ wifi↔cellular)
+  bool _netWasDown = false;
 
   /// Retries the token refresh when connectivity returns and the
   /// session is in offline mode.
   void _onConnectivityChanged(List<ConnectivityResult> results) {
     final online = results.any((r) => r != ConnectivityResult.none);
-    if (online && isAuthenticated && _offline) {
-      refresh();
+    final becameOnline = online && _netWasDown;
+    _netWasDown = !online;
+    if (!online || !isAuthenticated) return;
+    if (_offline) unawaited(_refreshDedup());
+    // คิว PATCH + กิจกรรมที่ค้างจากตอนออฟไลน์ — ส่งอัตโนมัติ
+    // เมื่อเน็ตกลับ ไม่ต้องรอผู้ใช้เปิดหน้ารายละเอียดแปลงอีกครั้ง
+    if (becameOnline) {
+      final svc = ParcelService(api);
+      unawaited(svc.flushPendingEdits());
+      unawaited(svc.flushQueuedActivities());
+      unawaited(svc.fetchOptions());
+      unawaited(NotificationsViewModel.refreshBadge(api));
+      unawaited(FailedEditsViewModel.seedCountFor(api));
     }
   }
 
@@ -291,6 +339,15 @@ class AuthViewModel extends ChangeNotifier {
     _connectivitySub?.cancel();
     super.dispose();
   }
+
+  /// refresh ที่กำลังทำอยู่ — Keycloak rotate refresh token ทุกครั้ง
+  /// ถ้า 2 request ยิง refresh ซ้อน (getAccessToken จากหลาย call
+  /// พร้อมกัน / connectivity event) ตัวที่สองจะโดนปฏิเสธแล้วไหลเข้า
+  /// AuthException → _clear() = ผู้ใช้หลุดออกทั้งที่ token ยังดี
+  Future<void>? _refreshing;
+
+  Future<void> _refreshDedup() =>
+      _refreshing ??= refresh().whenComplete(() => _refreshing = null);
 
   /// Refreshes the access token using the stored refresh token.
   /// Call when the app resumes or connectivity returns.
@@ -301,8 +358,19 @@ class AuthViewModel extends ChangeNotifier {
       _session = await _attachPhoto(
         await _auth.refresh(rt, fallbackIdToken: _session?.idToken),
       );
+      await ParcelLocalStore.setUserScope(_session!.user.id);
       _offline = false;
       await _store.save(_session!);
+      // token สด + server ติดต่อได้ — จังหวะดีสุดในการส่งคิว
+      // PATCH + กิจกรรมที่ค้างจากตอนออฟไลน์
+      final svc = ParcelService(api);
+      unawaited(svc.flushPendingEdits());
+      unawaited(svc.flushQueuedActivities());
+      unawaited(svc.fetchOptions());
+      // badge กระดิ่ง — รีเฟรชจำนวนยังไม่อ่านทุกครั้งที่ session
+      // สด (login/resume/เน็ตกลับ) ไม่ต้องรอเปิดหน้าแจ้งเตือน
+      unawaited(NotificationsViewModel.refreshBadge(api));
+      unawaited(FailedEditsViewModel.seedCountFor(api));
     } on AuthException {
       await _clear();
     } catch (_) {
@@ -314,6 +382,12 @@ class AuthViewModel extends ChangeNotifier {
   Future<void> _clear() async {
     _session = null;
     _status = AuthStatus.unauthenticated;
+    // ข้อมูล local (ร่าง/คิว/งานค้าง) ผูกกับ user — ออกจาก scope
+    // ไม่ให้คนถัดไปบนเครื่องเดียวกันเห็น/ยิงคิวของคนก่อน
+    await ParcelLocalStore.setUserScope(null);
+    // badge กระดิ่งเป็นของ user คนก่อน — ล้างทุกเส้นทางหลุด
+    // (signOut กดเอง + refresh token โดนปฏิเสธ)
+    NotificationsViewModel.clearBadge();
     try {
       await _store.clear();
     } catch (_) {}

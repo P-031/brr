@@ -64,10 +64,10 @@ cd D:\BRR\brr\backend && npx tsc --noEmit    # verify ฝั่ง backend
 - `map_view.dart` — จอเดียวใช้ 2 โหมด: **วัดพื้นที่** (`parcelBrowser:false`, วาดจุดตาม walk/manual + form บันทึก + พื้นที่สูญเสียหลายชิ้น + cascading จังหวัด→อำเภอ→ตำบล→หมู่บ้าน + เลือกปีการผลิต) vs **แผนที่แปลง** (`parcelBrowser:true` แตะ polygon เด้ง info sheet)
 - `autoPromptDownload:false` = ไม่เด้งหน้าเลือกปี/ดาวน์โหลดเอง (ใช้ตอนเข้าจากกิจกรรมแปลง)
 - `focusParcel` (ใหม่ล่าสุด) — เปิดแผนที่มุ่งแปลงเดียว: initialCamera กลางแปลง + fit bounds + auto `_showParcelInfo` (`_focusInitialParcel`/`_focusCenter`)
-- info sheet แปลง → `widgets/parcel_info_sheet.dart` (`showParcelInfoSheet`) — ดีไซน์ตาม ref แอปจริง: header Land No + อายุ badge + chip เกรด + ตารางสลับสี + เมนู grid 7 ปุ่ม + กิจกรรม (บันทึก/ประวัติ/นำส่ง/อัปเดตแปลงตัด/โครงการ/ยืนยันแปลง/จุดเสี่ยง) — **ปุ่มทั้งหมดยังเป็น stub `_todo` รอนิยามหน้าที่**; วันปลูก fallback `createdAt` (meta.plantedAt ยังไม่มีใน schema); sheet ลากขึ้นเต็มจอได้ (max 1.0, snap) — extent>=0.99 ยิง `onCovered` → map unmount GoogleMap พักไว้เหมือน `_formOpen`
+- info sheet แปลง → `widgets/parcel_info_sheet.dart` (`showParcelInfoSheet`) — ดีไซน์ตาม ref แอปจริง: header Land No + อายุ badge + chip เกรด + ตารางสลับสี + เมนู grid 7 ปุ่ม + กิจกรรม (บันทึก/ประวัติ/นำส่ง/อัปเดตแปลงตัด/โครงการ/ยืนยันแปลง/จุดเสี่ยง) — **ปุ่มเมนู wire ครบแล้วทุกตัว** (`_menuAction`): นำทาง = `google.navigation:`/`maps/dir` ไปกลางแปลง, เบอร์โทร = `tel:` จาก `farmer.phone`/`meta.phone` (**field phone ยังไม่มีใน schema — แสดง snackbar "ไม่มีเบอร์" จนกว่า backend เพิ่ม**), บ้านชาวไร่ = dialog หมู่บ้าน/ตำบล/อำเภอ/จังหวัดจาก meta, ที่เหลือ push หน้าแก้ไข/คำขอจริง; วันปลูก fallback `createdAt` (meta.plantedAt ยังไม่มีใน schema); sheet ลากขึ้นเต็มจอได้ (max 1.0, snap) — extent>=0.99 ยิง `onCovered` → map unmount GoogleMap พักไว้เหมือน `_formOpen`
 - `เพิ่มเติม` ใน sheet → push `views/parcel_detail_view.dart` (หน้าเต็ม section cards: ข้อมูลแปลง/การปลูก/ชาวไร่/นักส่งเสริม/สถานที่/รูท&ลำดับ/ข้อมูลกลุ่ม 2 ใบ บำรุง+ตัด) — ระหว่างเปิดก็พักแผนที่ผ่าน `onCovered`; ช่องรูปแรกรอ `photoUrl`/`imageUrl` จาก backend (ยังไม่มีใน schema → placeholder)
 - `views/parcel_edit_views.dart` — 3 หน้าเมนู: `EditRouteSeqView` (แก้ รูท&ลำดับ → **PATCH /plots/:id จริง** ผ่าน `ParcelService.updateParcelMeta`) + `StatusRequestView`/`EditRequestView` (คำขอแปลง1/2 — dropdown จาก `/meta/options` `plotStatuses`/`plotRequestTypes`; **submit ยัง stub** รอ endpoint คำขอ) — เปิดได้ทั้งจาก ⋮ ในหน้ารายละเอียดและ tile ใน sheet
-- **MVVM ตรง flow ข้อมูลแปลง (สำคัญ ห้าม revert)**: view ห้ามเห็น `ParcelService` — `viewmodels/parcel_detail_viewmodel.dart` (`ParcelDetailViewModel`) ครอบ service: `detail` (cache future `/plots/:id` แชร์ทั้ง flow) / `loadOptions()` / `updateRouteSeq()` (PATCH แล้ว refetch+notify ให้ sheet/detail เห็นค่าใหม่) — `MapViewModel.detailVmFor(p)` สร้างต่อแปลง; `map_view.dart` ผ่าน vm เข้า `showParcelInfoSheet` เท่านั้น; `PlotDownloadView` รับ `PlotDownloadViewModel` จาก `vm.createDownloadVm()`; `MapViewModel` **ไม่มี** getter `parcelService` แล้ว — ถ้าจะเพิ่มหน้าใหม่ใต้ flow นี้ให้สร้าง method บน VM ห้ามส่ง service ลง view
+- **MVVM ตรง flow ข้อมูลแปลง (สำคัญ ห้าม revert)**: view ห้ามเห็น `ParcelService` — `viewmodels/parcel_detail_viewmodel.dart` (`ParcelDetailViewModel`) ครอบ service: `detail` (cache future `/plots/:id` แชร์ทั้ง flow) / `loadOptions()` / `updateRouteSeq()` (PATCH แล้ว refetch+notify ให้ sheet/detail เห็นค่าใหม่) — `MapViewModel.detailVmFor(user, p)` สร้างต่อแปลง (view หยิบ user ผ่าน `sessionUser(context)`); `map_view.dart` ผ่าน vm เข้า `showParcelInfoSheet` เท่านั้น; `PlotDownloadView` รับ `PlotDownloadViewModel` จาก `vm.createDownloadVm()`; `MapViewModel` **ไม่มี** getter `parcelService` แล้ว — ถ้าจะเพิ่มหน้าใหม่ใต้ flow นี้ให้สร้าง method บน VM ห้ามส่ง service ลง view
 - `features/parcel_status/` — มี `ParcelStatusViewModel` แล้ว: tab สถานะจาก `/meta/options → parcelStatuses` (ไม่ hardcode); รายการแปลงต่อ tab ยังไม่มี endpoint (`parcels` ว่าง); `MainView` ส่ง `api` จาก `AuthViewModel` เข้า `ParcelStatusView(api:)`
 - `UserProfile.zone` — custom claim `zone` ของ token; badge Zone ใน menu_view แสดงเฉพาะตอนมีจริง
 - `widgets/parcel_outline.dart` (`ParcelOutline`) — painter polygon thumbnail แชร์ใช้ทั้งหน้ารายละเอียด + การ์ดกิจกรรมแปลง (ย้ายมาจาก `_RingPainter` เดิม)
@@ -105,7 +105,18 @@ cd D:\BRR\brr\backend && npx tsc --noEmit    # verify ฝั่ง backend
 
 ## 6. Home
 
-`home_view.dart` — เมนู: วัดพื้นที่ / แผนที่แปลง / กิจกรรมแปลง (ใหม่) + header `assets/images/home_header.jpg`
+`home_view.dart` — เมนู launcher ในการ์ดเทา: tile เป็น **ภาพ PNG** (`assets/icons/emoji_u*.png` Twemoji, ขนาด tile 80px) วางใน `Row`/`Expanded`; ตอนนี้จัดเป็น **list ไหลแถวละ 2 ช่อง** ผ่าน `_menuRows([...])` — เพิ่มเมนู=เพิ่ม tile ใน list บรรทัดเดียว; ลำดับ officer: [อนุมัติคำขอแปลง, วัดพื้นที่, แผนที่แปลงทั้งหมด], farmer ไม่มีใบอนุมัติ; tile แยกเป็น method `_approvalTile`/`_measureTile`/`_mapTile`; ใต้การ์ดเทาเป็น `_MenuCard` ภาพใหญ่ (กิจกรรมแปลง)
+- กระดิ่งแจ้งเตือน header: badge แสดงเลข unread + จุดแดงเมื่อมี failed edits (`FailedEditsViewModel.countListenable`)
+- `brrAppBar` (`core/widgets/brr_app_bar.dart`) — AppBar กลางทั้งแอปมี **พื้นหลังรูป** (`assets/images/appbar_new_18780840.jpg` โดรนมุมสูง) + blur sigma 2.2 + overlay ดำ 0.28; header ที่สร้างเอง (เช่นหน้าสถานะแปลง) ใช้ helper `brrHeaderBackdrop` ชุดเดียวกัน
+
+## 6.5 ฟีเจอร์ "อนุมัติคำขอแปลง" (`features/parcel_status`) — officer only
+
+- `views/request_approval_view.dart` — หน้าตัดสินคำขอ "รออนุมัติ": การ์ดเทา `grey.shade200` + ขอบ `grey.shade400` 1.5; แสดง ชื่อแปลง#code/ปีการผลิต/ชาวไร่/พื้นที่(ไร่-งาน-ตร.วา ผ่าน `Parcel.formatThaiArea`)/โดย/วันที่ + **detailRows ทุกฟิลด์** (model `plot_request.dart` getter `detailRows` คืน (label,value) — label หลักเปลี่ยนตาม kind: status→'สถานะที่ขอ', edit→'สิ่งที่ขอแก้ไข'); ปุ่ม ไม่อนุมัติ=แดงเต็ม `red.shade700` ฟอนต์ขาว + อนุมัติ=เขียว (ไอคอน Material `Icons.cancel`/`check_circle` ทึบ size 28); confirm dialog "ตัดสินแล้วเปลี่ยนไม่ได้" → PATCH → การ์ดหาย + snackbar; busy disable ต่อใบ
+- `ParcelStatusViewModel`: `pending` getter + `decideRequest(id,status)`; `ParcelService.updateRequestStatus` → `PATCH /plot-requests/:id`
+- backend: GET `/plot-requests` ตอนนี้แนบ `farmerName`+`areaSqm` (include plot.farmer.displayName+areaSqm ทั้ง GET และ PATCH — อย่าลืมทั้งสองจุด); PATCH officer-only ครั้งเดียว (409 ถ้าตัดสินแล้ว)
+- ทางเข้า: tile หน้า Home (officer) + เมนู "อนุมัติคำขอแปลง" รายการแรกใน `menu_view.dart` — gate `user?.isOfficer` (role จาก `realm_access.roles` ใน access token เท่านั้น — **id_token ไม่มี realm_access**)
+- toolbar เหนือ list ทั้งสองหน้า (สถานะแปลง+อนุมัติ): `[≡ ใหม่สุด/เก่าสุด]` TextButton Iconsax.sort + `Icons.autorenew` refresh — sort `_newestFirst` ใน view state
+- **บัญชี test**: officer1=OFFICER, farmer1=FARMER (role ใน DB + Keycloak realm role 'officer'/'farmer'); เช็ก session จริงผ่าน Keycloak admin API `/admin/realms/brr/clients/{id}/user-sessions` (admin/admin)
 
 ## 7. ข้อมูล seed
 
@@ -120,12 +131,25 @@ cd D:\BRR\brr\backend && npx tsc --noEmit    # verify ฝั่ง backend
 - analyzer มี info `material.dart deprecated → material_ui` — ของ toolchain ใหม่ ไม่ใช่ bug ไม่ต้องแก้
 - Emulator เปิด `flutter emulators --launch` อาจ exit 1 ถ้ามี AVD เดิมรันอยู่ — เช็ก `adb devices` ก่อน ใช้ตัวเดิมได้เลย
 - Google Maps บน emulator มี log Play services เยอะ — เป็น environmental ไม่ใช่บั๊กแอป
-- หมุดบนแผนที่ย่อทับกันหนาแน่นตอนซูมออก — รู้แล้ว ยังไม่ได้ทำ clustering (ทำได้ถ้าขอ)
+- หมุดบนแผนที่ย่อทับกันหนาแน่นตอนซูมออก — เคยลองทำ clustering แล้ว **ผู้ใช้ reject** (ใช้ยากสำหรับคนทั่วไป) revert เป็นแสดงทุกหมุดเดี่ยวเหมือนเดิม — ห้ามเพิ่ม clustering กลับเว้นแต่สั่งใหม่
+- **ตัวอักษรล่องหนในสตริงไทย** — ใส่ word joiner `\u2060` กลางคำ (เช่น 'วัน\u2060ที่') กัน Flutter ตัดบรรทัดกลางคำ + NBSP `\u00A0` ล็อกคำกับตัวเลข; เขียนด้วย escape ในโค้ด ห้ามวางตัวล่องหนดิบ (grep/sed match ไม่เจอ ต้องแก้ผ่าน python ตามเลขบรรทัด)
+- **asset ใหม่ต้อง restart แอป** — hot reload ไม่โหลดไฟล์ใน assets/ ที่เพิ่งเพิ่มใน pubspec
+- มีสอง working tree: `D:\BRR\brr` (ทำงานจริง — user build จากนี่) vs `D:\brr\brr-merge` (เก่า/stale — อย่าแก้ที่นั่น)
+- Twemoji PNG: `cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/72x72/{codepoint}.png` (GitHub raw เข้าไม่ได้ ใช้ jsdelivr); SVG brand icon ผ่าน Iconify API + `flutter_svg`
+- Keycloak: id_token **ไม่มี** realm_access — role ต้องอ่านจาก access token เท่านั้น; session restore offline ที่ profile มาจาก id_token อย่างเดียวจะ role หาย
+- ไอคอน Flaticon ใน `assets/icons/tape_*.png` ต้อง attribution ตาม license — ยังไม่ได้ทำ ถ้าใช้จริงต้องเพิ่ม credit ในแอป
+- **web: DOM event ทะลุ Flutter UI ลง platform view** — canvas pixels ไม่ใช่ element จริง → ลาก sheet/แตะ dialog/ปุ่มลอย แล้วแผนที่เลื่อนตาม/tap โดน polygon ข้างล่าง; แก้ชุดใหญ่: `appRouteObserver` (`core/services/app_route_observer.dart` + `navigatorObservers` ใน main.dart) + `RouteAware.didPushNext/didPopNext` → `setMapPointerEvents(false)` (`pointer-events:none` บนทุก `flt-platform-view` ใน `web_map_kick_web.dart`, stub no-op บน mobile) ตอนมี route ทับ + `PointerInterceptor`+timestamp guard (`_guardTap`/`_uiTapRecent`) บนปุ่มลอย + re-apply ใน `onMapCreated` ตอน `_routeCovered`; **platform view ต้อง hot restart `R` เท่านั้น ไม่ใช่ reload `r`** — ถ้าอาการกลับมาเช็กว่า restart จริงไหมก่อน
+- **web: แผนที่กระพริบ/วาปขณะลาก** — ต้นตอคือ `_pumpWebFrames`/`kickMapsResize` ยิงตอนลาก (resize กลางลากทำ SDK re-center) + `animateCamera` auto มาช้าแย่งกล้อง; แก้ด้วย `onCameraMoveStarted`→`_stopPump`, `_animate()` stamp หน้าต่าง programmatic 1.2s → `_userMovedCamera` กัน auto-locate/fit แย่งกล้องหลังผู้ใช้ลาก (resize-kick ก็ข้ามถ้าเพิ่งขยับ <500ms)
+- **web: polygon/tile ไม่ขึ้นจนขยับเมาส์** — 2 ชั้น: (1) `renderableParcels` cull ด้วย `_viewBox` ที่อัปเดตแค่ตอน camera idle → sync `_viewBox` เองทุกครั้งที่สั่งกล้อง (`_fitPoints`/`_fitNearUser`/`_locate` ผ่าน `_syncViewBox`/`loadViewport` ตรงๆ) (2) repaint stall → `_pumpWebFrames()` (250ms×8: setState + `kickMapsResize` ที่ยิง resize+pointermove จำลอง) ตอน mount และทุกครั้ง `vm.parcels` เปลี่ยน identity
+- ซูมหน้าแผนที่ทั้งหมด (parcelBrowser): ปุ่มโฟกัส/เข้าด้วยกิจกรรมแปลง = **z17**, auto-locate ตอนเข้าหน้า = **z11** (อำเภอ), หลังดาวน์โหลด fit เฉพาะกลุ่มแปลงในรัศมี ~15 กม. (`_fitNearUser`, r=0.15°); โหมดวัดพื้นที่ใช้ z17/fit เดิม
 
 ## 9. ข้อตกลงกับผู้ใช้
 
 - ตอบไทย สั้นกระชับ — สรุปเป็น bullet/ตารางได้
 - เปลี่ยนแปลงทีละนิดตาม feedback รูปภาพ (เขา annotate รูปส่งมาบ่อย)
 - **หลังแก้โค้ด: แจ้งเฉยๆ ไม่ build/install ให้** — เขาทำเอง (`flutter build apk --release` + adb install)
+- **MVVM เคร่งครัดทุกงาน (สั่งโดยตรง ห้ามลืม)** — view ห้ามเห็น/เรียก service, store, ApiClient ตรงเด็ดขาด (เข้าถึงผ่าน VM method เท่านั้น); state ทุกชนิดอยู่ใน viewmodel/หรือ data layer — ห้ามประกาศ global notifier/state ในไฟล์ view; **VM ห้ามเห็น BuildContext/provider/flutter widgets เด็ดขาด — import ได้แค่ `flutter/foundation` (ChangeNotifier) รับ dep เป็น typed params เท่านั้น**; VM ใหม่สร้างผ่าน helper `createXxxViewModel(context)` ใน `app/lib/app_di.dart` (DI glue จุดเดียวของแอปที่อ่าน Provider root — เพิ่ม VM ใหม่ต้องเพิ่ม helper ในไฟล์นี้ด้วย; `forContext` ถูกลบทิ้งแล้ว ห้ามสร้างใหม่); session user หยิบผ่าน `sessionUser(context)` ในไฟล์เดียวกัน; model เป็น pure data; feature ใหม่ทำโครง `data/models/viewmodels/views` ให้ครบ
 - ข้อมูลตัวเลือก/ฟิลเตอร์ต้องมาจาก backend เสมอ ห้าม hardcode
+- **อ่านง่ายบนจอกลางแจ้ง (สั่งโดยตรง)** — ใช้ฟอนต์ใหญ่พอ (body ≥15-16) + สีเข้ม (black87/black) ไม่ใช้เทาจาง black45/black54 กับข้อความสำคัญ; ปุ่ม/ไอคอนต้องดูเป็น action ชัดเจน
+- **สีการ์ดต้องต่างจากพื้นหลังชัดเจน (สั่งโดยตรง)** — scaffold ขาว การ์ดอย่าใช้ขาวล้วน ใช้เทาอ่อน (เช่น grey.shade200 ตามการ์ดเมนูหลัก) หรือโทนที่ตัดกับพื้นเสมอ
 - preserve geometry fidelity, cursor pagination (ห้ามโหลดหลักหมื่นเข้า RAM), สิทธิ์ farmer/officer

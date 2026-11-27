@@ -8,7 +8,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "test": "tsx --test src/area.test.ts src/access.test.ts src/cursor.test.ts src/survey.test.ts",
+    "test": "tsx --test src/area.test.ts src/access.test.ts src/cursor.test.ts src/survey.test.ts src/envParse.test.ts src/cache.test.ts",
     "db:generate": "prisma generate"
   },
   "license": "ISC",
@@ -17,6 +17,8 @@
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
+    "ioredis": "^5.11.1",
     "jose": "^6.1.0",
     "prisma": "^6.19.0",
     "zod": "^3.25.76"
