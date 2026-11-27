@@ -8,6 +8,7 @@ import 'package:brr/features/auth/models/user_profile.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/models/parcel_meta.dart';
 import 'package:brr/core/services/api_client.dart';
+import 'package:brr/core/utils/fuzzy_search.dart';
 import 'package:brr/features/map/data/location_service.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
 import 'package:brr/features/map/viewmodels/drafts_viewmodel.dart';
@@ -128,15 +129,16 @@ class MapViewModel extends ChangeNotifier {
   String get searchQuery => _searchQuery;
 
   /// ค้นหาใน ชื่อแปลง/#เลขแปลง/เจ้าของ/รหัส-ชื่อชาวไร่/รูท
-  /// (ครอบชุดเดียวกับ `search` ของ backend)
+  /// (ครอบชุดเดียวกับ `search` ของ backend) — looseContains
+  /// ทนช่องว่าง+หลายคำ ตัวเดียวกับช่องค้นอื่นทั้งแอป
   bool _matchesSearch(Parcel p) {
-    final q = _searchQuery.toLowerCase();
     final farmer = p.meta?['farmer'];
-    final hay =
-        '${p.name} ${p.owner ?? ''} ${p.meta?.farmerName ?? ''} '
-        '${p.meta?.farmerId ?? ''} ${p.meta?.rootNo ?? ''} '
-        '${farmer is Map ? '${farmer['username'] ?? ''} ${farmer['displayName'] ?? ''}' : ''}';
-    return hay.toLowerCase().contains(q);
+    return looseContains(
+      '${p.name} ${p.owner ?? ''} ${p.meta?.farmerName ?? ''} '
+      '${p.meta?.farmerId ?? ''} ${p.meta?.rootNo ?? ''} '
+      '${farmer is Map ? '${farmer['username'] ?? ''} ${farmer['displayName'] ?? ''}' : ''}',
+      _searchQuery,
+    );
   }
 
   /// ปีการผลิตที่มีในแปลงทั้งหมด — เรียงปีล่าสุดก่อน
@@ -298,6 +300,60 @@ class MapViewModel extends ChangeNotifier {
     final t = q.trim();
     if (t == _searchQuery) return;
     _searchQuery = t;
+    // หน่วงแล้วถาม backend ทุกครั้งที่พิมพ์ — suggestion จะเห็น
+    // แปลงที่ยังไม่โหลดเข้า viewport ด้วย; พิกัด lat,lng ไม่ถาม
+    _remoteSearchTimer?.cancel();
+    _remoteSuggestions = const [];
+    if (t.isNotEmpty && _parseCoord(t) == null) {
+      _remoteSearching = true;
+      _remoteSearchTimer = Timer(
+        const Duration(milliseconds: 450),
+        () => unawaited(_fetchRemoteSuggestions(t)),
+      );
+    } else {
+      _remoteSearching = false;
+    }
+    _invalidateRender();
+    _safeNotify();
+  }
+
+  /// ผลค้นจาก backend ตอนพิมพ์อยู่ (debounce) — แยกจาก _parcels;
+  /// ตัด id ที่มีในเครื่องแล้วออก ผู้ใช้เลือกเมื่อไรค่อย merge ผ่าน
+  /// [adoptSearchResult]
+  List<Parcel> _remoteSuggestions = const [];
+  bool _remoteSearching = false;
+  Timer? _remoteSearchTimer;
+
+  /// true ระหว่างรอผลค้นจาก backend — dropdown แสดงแถวโหลด
+  bool get remoteSearching => _remoteSearching;
+
+  Future<void> _fetchRemoteSuggestions(String q) async {
+    try {
+      final found = await _service.searchParcels(q);
+      // ผู้ใช้พิมพ์ต่อ/ล้างช่องระหว่างรอ — ผลเก่าทิ้ง
+      if (q != _searchQuery || _disposed) return;
+      final localIds = {for (final p in _parcels) p.id};
+      _remoteSuggestions = [
+        for (final p in found)
+          if (!localIds.contains(p.id)) p,
+      ];
+    } catch (_) {
+      // เน็ตล่ม — เงียบไว้ เหลือผลจากของในเครื่องอย่างเดียว
+    }
+    if (q != _searchQuery || _disposed) return;
+    _remoteSearching = false;
+    _safeNotify();
+  }
+
+  /// แปลงที่เลือกจากผลค้น backend — ผสมเข้าแผนที่ให้วาด+แตะได้
+  /// ทันที (เข้า _fresh = ข้าม yearAllowlist/ตัวกรองเพราะผู้ใช้
+  /// ขอหาแปลงนี้ตรงๆ)
+  void adoptSearchResult(Parcel p) {
+    if (!_parcels.any((x) => x.id == p.id)) {
+      _parcels = [..._parcels, p];
+    }
+    _fresh[p.id] = p;
+    _freshIds.add(p.id);
     _invalidateRender();
     _safeNotify();
   }
@@ -311,6 +367,16 @@ class MapViewModel extends ChangeNotifier {
     _searchHistory = await _service.loadSearchHistory();
   }
 
+  /// กล้องล่าสุดที่ผู้ใช้ดูอยู่ — view จำไว้ตอนเลื่อนเสร็จ/ปิดหน้า
+  /// เปิดรอบหน้ากลับจุดเดิม; null = ยังไม่เคยจำ → auto-locate เดิม
+  Future<({double lat, double lng, double zoom})?> loadLastCamera() =>
+      _service.loadLastCamera();
+
+  /// จำกล้อง — fire-and-forget จาก onCameraIdle/dispose ของ view
+  void saveLastCamera(double lat, double lng, double zoom) {
+    unawaited(_service.saveLastCamera(lat, lng, zoom));
+  }
+
   /// จำคำค้นที่ผู้ใช้ commit แล้ว (กดค้น/เลือก suggestion) —
   /// fire-and-forget + อัปเดต list ใน VM ทันทีไม่ต้องรอ prefs
   void recordSearch(String q) {
@@ -319,7 +385,7 @@ class MapViewModel extends ChangeNotifier {
     _searchHistory = [
       t,
       ..._searchHistory.where((x) => x != t),
-    ].take(8).toList();
+    ].take(5).toList();
     unawaited(_service.pushSearchHistory(t));
     _safeNotify();
   }
@@ -356,8 +422,8 @@ class MapViewModel extends ChangeNotifier {
     return null;
   }
 
-  /// dropdown แนะนำใต้ช่องค้นหา — แปลงที่ match 8 รายการแรก
-  /// (ไม่รวม draft ในเครื่อง)
+  /// dropdown แนะนำใต้ช่องค้นหา — แปลงที่ match ในเครื่องก่อน
+  /// (ไม่รวม draft) แล้วต่อด้วยผลจาก backend ที่เครื่องไม่มี
   List<Parcel> get searchSuggestions {
     if (_searchQuery.isEmpty) return const [];
     final out = <Parcel>[];
@@ -365,7 +431,36 @@ class MapViewModel extends ChangeNotifier {
       if (!p.isDraft && _matchesSearch(p)) out.add(p);
       if (out.length >= 8) break;
     }
+    for (final p in _remoteSuggestions) {
+      if (out.length >= 12) break;
+      if (out.any((x) => x.id == p.id)) continue;
+      out.add(p);
+    }
     return out;
+  }
+
+  /// ค้นจาก backend ทั้งฐานข้อมูล (ชื่อ/เลขแปลง/รูท/รหัส/ชาวไร่) —
+  /// เรียกตอนกดค้น: ผลที่เจอเข้า _fresh เพื่อวาดได้แม้ปีไม่อยู่ใน
+  /// yearAllowlist/ไม่ตรงตัวกรอง (ผู้ใช้ขอหาแปลงนี้ตรงๆ); คืน
+  /// list ให้ view บินกล้องไปหา — ออฟไลน์/ไม่เจอ → list ว่าง
+  /// (caller fallback ของเดิมในเครื่อง)
+  Future<List<Parcel>> searchRemote() async {
+    if (_searchQuery.isEmpty || coordQuery != null) return const [];
+    try {
+      final found = await _service.searchParcels(_searchQuery);
+      if (found.isEmpty) return const [];
+      final known = {for (final p in _parcels) p.id};
+      for (final p in found) {
+        if (!known.contains(p.id)) _parcels = [..._parcels, p];
+        _fresh[p.id] = p;
+        _freshIds.add(p.id);
+      }
+      _invalidateRender();
+      _safeNotify();
+      return found;
+    } catch (_) {
+      return const [];
+    }
   }
 
   /// Viewport refetch in progress — drives the thin top progress bar.
@@ -512,6 +607,7 @@ class MapViewModel extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _posSub?.cancel();
+    _remoteSearchTimer?.cancel();
     super.dispose();
   }
 

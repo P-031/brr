@@ -265,6 +265,17 @@ class ParcelDetailView extends StatelessWidget {
                     title: 'ข้อมูลเพิ่มเติม',
                     rows: [for (final r in misc) _row(r.$1, r.$2)],
                   ),
+                // เวลาของข้อมูลที่แสดง — ของ cache เก่าแค่ไหนรู้ได้
+                if (vm.dataAsOf != null)
+                  Center(
+                    child: Text(
+                      'ข้อมูลล่าสุด ${formatThaiDateTime(vm.dataAsOf!)}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.black45,
+                      ),
+                    ),
+                  ),
               ],
             );
           },

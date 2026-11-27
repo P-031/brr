@@ -110,6 +110,20 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
     });
     // ประวัติค้นหาจากเครื่อง — dropdown โชว์ตอนช่องค้นหาว่าง
     unawaited(context.read<MapViewModel>().loadSearchHistory());
+    // กล้องล่าสุดที่ผู้ใช้ดูอยู่ — mount แรกกลับจุดเดิมแทน
+    // auto-locate (คนลงพื้นที่มักทำต่อจุดเดิม)
+    _vm = context.read<MapViewModel>();
+    unawaited(
+      _vm.loadLastCamera().then((c) {
+        if (c != null && mounted) {
+          _savedCamera = c;
+          _camera = CameraPosition(
+            target: LatLng(c.lat, c.lng),
+            zoom: c.zoom,
+          );
+        }
+      }),
+    );
     // Cap เวลารอ — GPS ไม่พร้อมภายใน 1.5วิ mount ไปก่อน
     // _initialLocate จะ animate ตำแหน่งตามมาเองเมื่อพร้อม
     Future.delayed(const Duration(milliseconds: 1500), () {
@@ -152,6 +166,14 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
   /// GPS auto-locate runs only on the first map creation — a
   /// remount after the form closes keeps the user's last camera.
   bool _didInitialLocate = false;
+
+  /// กล้องที่ผู้ใช้ดูค้างไว้รอบก่อน — โหลดจากเครื่องตอนเปิดหน้า;
+  /// มีค่า = กลับจุดเดิมแทน auto-locate (ใช้เฉพาะ mount แรก)
+  ({double lat, double lng, double zoom})? _savedCamera;
+
+  /// VM ที่จับไว้ตอน initState — dispose ใช้จำกล้อง (อ่านผ่าน
+  /// context ใน dispose ไม่ปลอดภัย)
+  late final MapViewModel _vm;
 
   /// fit กล้องไปแล้วหรือยัง — auto-locate ใช้เช็กกันแย่งกล้อง
   /// (manual GPS ไม่สน flag นี้)
@@ -241,9 +263,13 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
       _set(() {});
       // ยิง resize ให้ JS map relayout polygon/tile ด้วย — pump
       // เฟรมอย่างเดียว composite ได้แต่ SDK ยังไม่ redraw ชั้นข้อมูล;
-      // ข้ามตอนกล้องเพิ่งขยับ — resize กลางลากทำ SDK re-center
-      // (วาป) + relayout ซ้ำ (กระพริบ)
-      if (DateTime.now().difference(_lastCamMoveAt).inMilliseconds > 500) {
+      // ข้ามตอนกล้องเพิ่งขยับ/กำลังบินแบบ programmatic —
+      // resize กลาง animate ทำ SDK re-center (กล้องเด้งกลับ
+      // จุดเดิมเหมือนไม่บิน — เจอตอนเลือกผลค้นหา);
+      // _lastCamMoveAt เช็กอย่างเดียวไม่พอเพราะ programmatic
+      // move บน web อาจไม่ยิง onCameraMove
+      if (DateTime.now().isAfter(_programmaticMoveUntil) &&
+          DateTime.now().difference(_lastCamMoveAt).inMilliseconds > 500) {
         kickMapsResize();
       }
     });
@@ -263,6 +289,8 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
     _stopPump();
     if (DateTime.now().isAfter(_programmaticMoveUntil)) {
       _userMovedCamera = true;
+      // ลากแผนที่เอง = ออกจากช่องค้นหา (เจตนาเล่นแผนที่ไม่ใช่พิมพ์)
+      _searchFocus.unfocus();
     }
   }
 
@@ -294,6 +322,14 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
     if (_routeCovered) setMapPointerEvents(true);
     _stopPump();
     _searchDebounce?.cancel();
+    // จำกล้องก่อนปิด — onCameraIdle อาจไม่ยิงบน web / ปิดหน้าค้าง
+    // กล้องบินอยู่ (ใช้ _vm ที่จับตอน initState — context.read ใน
+    // dispose ไม่ปลอดภัย)
+    _vm.saveLastCamera(
+      _camera.target.latitude,
+      _camera.target.longitude,
+      _camera.zoom,
+    );
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -443,12 +479,20 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                       initialCameraPosition:
                           widget.focusParcel != null && _focusCenter != null
                           ? CameraPosition(target: _ll(_focusCenter!), zoom: 15)
-                          : (!_didInitialLocate && vm.userPos != null
+                          : (!_didInitialLocate && _savedCamera != null
                                 ? CameraPosition(
-                                    target: _ll(vm.userPos!),
-                                    zoom: 17,
+                                    target: LatLng(
+                                      _savedCamera!.lat,
+                                      _savedCamera!.lng,
+                                    ),
+                                    zoom: _savedCamera!.zoom,
                                   )
-                                : _camera),
+                                : (!_didInitialLocate && vm.userPos != null
+                                      ? CameraPosition(
+                                          target: _ll(vm.userPos!),
+                                          zoom: 17,
+                                        )
+                                      : _camera)),
                       onMapCreated: (c) {
                         _controller = c;
                         if (!_didInitialLocate) {
@@ -480,8 +524,14 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                         if (rotated) setState(() {});
                       },
                       // เลื่อน/ซูมเสร็จ → โหลดแปลงเฉพาะกรอบที่เห็น
-                      // ใหม่ (แถบโหลดบางๆ ขึ้นด้านบนขณะรอ)
+                      // ใหม่ (แถบโหลดบางๆ ขึ้นด้านบนขณะรอ) + จำกล้อง
+                      // ล่าสุดไว้ เปิดรอบหน้ากลับจุดเดิม
                       onCameraIdle: () async {
+                        context.read<MapViewModel>().saveLastCamera(
+                          _camera.target.latitude,
+                          _camera.target.longitude,
+                          _camera.zoom,
+                        );
                         final r = await _safeVisibleRegion();
                         if (r == null || !context.mounted) return;
                         context.read<MapViewModel>().loadViewport(
@@ -518,7 +568,12 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                       // และสี polygon ทั้งหมด (ม่วง/ชมพู/แดง/ส้ม/เหลือง)
                       // ให้เห็นว่าตำแหน่งแม่นแค่ไหนตอนลงจุดวัด
                       circles: {
-                        if (vm.userPos != null && vm.gpsAccuracy != null)
+                        // web: desktop geolocation เป็น IP/network
+                        // accuracy เป็นหลักร้อยเมตร-กิโลไม่มีความหมาย
+                        // จริง — ซ่อนวงกลมไม่ให้บังแผนที่
+                        if (!kIsWeb &&
+                            vm.userPos != null &&
+                            vm.gpsAccuracy != null)
                           Circle(
                             circleId: const CircleId('me-acc'),
                             center: _ll(vm.userPos!),
@@ -606,13 +661,11 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                     // dropdown แนะนำใต้ช่องค้นหา — แปลงที่ match
                     // สูงสุด 8 รายการ (เห็น ~5 แถว เลื่อนดูได้) แตะ =
                     // zoom ไปแปลงนั้น; วางหลังคอลัมน์ปุ่มลอยเพื่อให้
-                    // ทับเหนือปุ่มเสมอ
+                    // ทับเหนือปุ่มเสมอ — ค้นเสร็จแล้วว่างก็โชว์แถว
+                    // "ไม่พบ" กันเงียบเหมือนไม่ได้ค้น
                     if (_searchFocus.hasFocus &&
-                        ((vm.searchQuery.isNotEmpty &&
-                                (vm.searchSuggestions.isNotEmpty ||
-                                    vm.coordQuery != null)) ||
-                            (vm.searchQuery.isEmpty &&
-                                vm.searchHistory.isNotEmpty)))
+                        (vm.searchQuery.isNotEmpty ||
+                            vm.searchHistory.isNotEmpty))
                       _searchSuggestions(vm),
                     // Overlay กันกดซ้ำระหว่าง POST /plots — ครอบทั้ง
                     // แผนที่จนกว่าบันทึกจะเสร็จ

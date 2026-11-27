@@ -81,16 +81,77 @@ void main() {
     });
   });
 
-  group('search history', () {
-    test('recordSearch — คำใหม่ขึ้นหัว, dedupe, cap 8', () async {
+  group('remote suggestions (debounce → backend/mock)', () {
+    test('พิมพ์แล้วหน่วง 450ms ยิง search — ผลนอก _parcels มาแสดง', () async {
+      final vm = _vm(); // ไม่มีแปลงในเครื่อง — local search ว่างเปล่า
+      vm.setSearchQuery('แปลงอ้อย A');
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(vm.searchSuggestions.map((p) => p.id), contains('p1'));
+      vm.dispose();
+    });
+
+    test('ผลเก่าถูกทิ้งเมื่อพิมพ์ต่อระหว่างรอ', () async {
       final vm = _vm();
-      for (var i = 0; i < 10; i++) {
+      vm.setSearchQuery('แปลงอ้อย A');
+      vm.setSearchQuery('คำที่ไม่มีในระบบ');
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(vm.searchSuggestions, isEmpty);
+      vm.dispose();
+    });
+
+    test('adoptSearchResult — ผล backend วาดบนแผนที่ได้ทันที', () {
+      final vm = _vm();
+      const p = Parcel(
+        id: 'remote1',
+        name: 'แปลงไกล',
+        points: [LatLng(15, 103), LatLng(15.01, 103), LatLng(15.01, 103.01)],
+      );
+      vm.adoptSearchResult(p);
+      expect(vm.parcels.map((x) => x.id), contains('remote1'));
+      expect(vm.visibleParcels.map((x) => x.id), contains('remote1'));
+      vm.dispose();
+    });
+  });
+
+  group('_matchesSearch — ทนช่องว่าง/หลายคำ', () {
+    test('พิมพ์มีเว้นวรรค เจอชื่อที่ไม่มีเว้นวรรค', () {
+      const p = Parcel(
+        id: 'w1',
+        name: 'แปลงบ้านสะเดา',
+        points: [LatLng(15, 103), LatLng(15.01, 103), LatLng(15, 103.01)],
+      );
+      final vm = _vm(parcels: [p]);
+      vm.setSearchQuery('แปลง บ้าน');
+      expect(vm.searchSuggestions.map((x) => x.id), contains('w1'));
+      vm.dispose();
+    });
+
+    test('หลายคำ — ทุกคำต้องเจอ ไม่สนลำดับ', () {
+      const p = Parcel(
+        id: 'w2',
+        name: 'แปลงอ้อย บ้านสะเดา #5569',
+        owner: 'นางดาวดาว ใจดี',
+        points: [LatLng(15, 103), LatLng(15.01, 103), LatLng(15, 103.01)],
+      );
+      final vm = _vm(parcels: [p]);
+      vm.setSearchQuery('สะเดา ดาว');
+      expect(vm.searchSuggestions.map((x) => x.id), contains('w2'));
+      vm.setSearchQuery('สะเดา คำที่ไม่มี');
+      expect(vm.searchSuggestions, isEmpty);
+      vm.dispose();
+    });
+  });
+
+  group('search history', () {
+    test('recordSearch — คำใหม่ขึ้นหัว, dedupe, cap 5', () async {
+      final vm = _vm();
+      for (var i = 0; i < 7; i++) {
         vm.recordSearch('คำค้น $i');
       }
-      vm.recordSearch('คำค้น 9'); // dedupe — ขึ้นหัวไม่ซ้ำ
-      expect(vm.searchHistory.length, 8);
-      expect(vm.searchHistory.first, 'คำค้น 9');
-      expect(vm.searchHistory.toSet().length, 8);
+      vm.recordSearch('คำค้น 6'); // dedupe — ขึ้นหัวไม่ซ้ำ
+      expect(vm.searchHistory.length, 5);
+      expect(vm.searchHistory.first, 'คำค้น 6');
+      expect(vm.searchHistory.toSet().length, 5);
       vm.dispose();
     });
 
