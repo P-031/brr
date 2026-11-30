@@ -28,6 +28,10 @@ class ActivityDraft {
   /// id แบบ nullable — รายการเสียไม่มี id ไม่ถือว่าเป็นรายการเดียวกัน
   String? get idOrNull => str('id');
 
+  /// uuid บน server (ถ้าเคยส่งขึ้นแล้ว) — record ที่ merge
+  /// มาจาก GET /activities ล้วนจะมีแต่ serverId ไม่มี local id
+  String? get serverId => str('serverId');
+
   List<String> get photos =>
       raw['photos'] is List ? [for (final p in raw['photos'] as List) '$p'] : [];
 

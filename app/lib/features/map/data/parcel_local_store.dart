@@ -42,6 +42,7 @@ class ParcelLocalStore {
   /// SharedPreferences key holding device-only draft parcels.
   static const _draftsKey = 'draft_parcels';
   static const _activityKey = 'activity_drafts_v1';
+  static const _activityDeletedKey = 'activity_deleted_v1';
   static const _activitySeenKey = 'activity_seen_v1';
   static const _riskKey = 'risk_points_v1';
   static const _projectKey = 'plot_projects_v1';
@@ -60,6 +61,7 @@ class ParcelLocalStore {
   static const _scopedKeys = [
     _draftsKey,
     _activityKey,
+    _activityDeletedKey,
     _activitySeenKey,
     _riskKey,
     _projectKey,
@@ -918,6 +920,38 @@ class ParcelLocalStore {
       await _deleteUnreferenced(ph is List ? ph : const []);
     }
   });
+
+  /// serverId ของกิจกรรมที่ลบแล้วแต่ DELETE ยังไม่ถึง server —
+  /// activitiesFor merge ข้าม id เหล่านี้ ไม่งั้นการ์ดเด้งกลับ
+  /// มาเหมือนลบไม่ได้จนกว่าคิวจะ flush สำเร็จ
+  Future<Set<String>> deletedActivityIds() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_k(_activityDeletedKey));
+      final decoded = raw == null ? null : jsonDecode(raw);
+      return decoded is List ? {for (final x in decoded) '$x'} : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> addDeletedActivityId(String serverId) =>
+      _serialized(() async {
+        if (serverId.isEmpty) return;
+        final ids = await deletedActivityIds()..add(serverId);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_k(_activityDeletedKey), jsonEncode(ids.toList()));
+      });
+
+  /// เอา tombstone ออกหลัง DELETE ถึง server แล้ว — server ไม่
+  /// คืน record ที่ลบแล้วอยู่ดี เก็บไว้ก็แค่เปลืองที่ list
+  Future<void> removeDeletedActivityId(String serverId) =>
+      _serialized(() async {
+        final ids = await deletedActivityIds();
+        if (!ids.remove(serverId)) return;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_k(_activityDeletedKey), jsonEncode(ids.toList()));
+      });
 
   /// กิจกรรมทั้งหมดที่คิวรอส่งอัตโนมัติ (ตอนกดนำส่งแล้วเน็ต
   /// หลุด/timeout) — flush เมื่อ connectivity กลับมา
