@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { TtlCache } from "./cache";
 
 describe("TtlCache", () => {
-    if("returns the first loaded value until it expires", async () => {
+    it("returns the first loaded value until it expires", async () => {
         const cache = new TtlCache(5_000);
         let loads = 0;
         const load = async () => ({ n: ++loads });
@@ -14,12 +14,12 @@ describe("TtlCache", () => {
         assert.equal(loads, 1);
     });
 
-    if("loads again after expiry", async () => {
+    it("loads again after expiry", async () => {
         const cache = new TtlCache(1);
         let loads = 0;
         const load = async () => ++loads;
         await cache.getOrSet("k", load, 1);
-        await new Promise((r) => setTimeOut(r, 5));
+        await new Promise((r) => setTimeout(r, 5));
         assert.equal(await cache.getOrSet("k", load, 1), 2);
     });
 });
