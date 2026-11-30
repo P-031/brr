@@ -1,10 +1,9 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
-import 'package:provider/provider.dart';
 
 import 'package:brr/core/services/api_client.dart';
 import 'package:brr/features/map/data/parcel_local_store.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
+import 'package:brr/features/map/models/saved_records.dart';
 
 /// ViewModel ของหน้า "การแก้ไขที่ส่งไม่สำเร็จ" — รายการ PATCH ที่
 /// server ปฏิเสธตอน flush คิว offline (version stale เกิน retry /
@@ -14,12 +13,10 @@ class FailedEditsViewModel extends ChangeNotifier {
     load();
   }
 
-  /// สร้างจาก session api — view ส่งแค่ context ไม่เห็น ParcelService
+  /// สร้างจาก session api — caller (app_di) ส่งแค่นี้
+  /// view ไม่เห็น ParcelService
   FailedEditsViewModel.forApi(ApiClient? api)
     : this(api == null ? null : ParcelService(api));
-
-  factory FailedEditsViewModel.forContext(BuildContext context) =>
-      FailedEditsViewModel.forApi(context.read<ApiClient>());
 
   /// จำนวนรายการแบบ live — badge/แจ้งเตือน listen ตัวนี้ได้ทันที
   /// ที่ store บันทึกรายการใหม่ ไม่ต้องรอเปิดเมนู
@@ -49,7 +46,7 @@ class FailedEditsViewModel extends ChangeNotifier {
 
   final ParcelService? _service;
 
-  List<Map<String, dynamic>> _items = const [];
+  List<FailedEditRecord> _items = const [];
   bool _loading = true;
   bool _disposed = false;
 
@@ -59,7 +56,7 @@ class FailedEditsViewModel extends ChangeNotifier {
   /// plotId ที่กำลัง retry/discard — ปิดปุ่มใบนั้นกันกดซ้ำ
   String? _busyId;
 
-  List<Map<String, dynamic>> get items => _items;
+  List<FailedEditRecord> get items => _items;
   bool get loading => _loading;
   bool get newestFirst => _newestFirst;
   String? get busyId => _busyId;
@@ -74,7 +71,7 @@ class FailedEditsViewModel extends ChangeNotifier {
   void _applySort() {
     final items = _items.toList();
     items.sort((a, b) {
-      final cmp = '${a['failedAt']}'.compareTo('${b['failedAt']}');
+      final cmp = '${a.failedAt}'.compareTo('${b.failedAt}');
       return _newestFirst ? -cmp : cmp;
     });
     _items = items;
@@ -110,12 +107,11 @@ class FailedEditsViewModel extends ChangeNotifier {
 
   /// key เทียบ entry ตัวเดียวกัน — plotId+queuedAt ตาม _sameFailedEdit
   /// ฝั่ง service (ใช้ปิดปุ่มต่อใบ)
-  static String keyOf(Map<String, dynamic> e) =>
-      '${e['plotId']}|${e['queuedAt']}';
+  static String keyOf(FailedEditRecord e) => e.key;
 
   /// ส่งเข้าคิวใหม่แล้ว flush — คืน error text เมื่อล้มเหลว
   /// (รายการยังอยู่ให้ลองอีกครั้งถ้า server ปฏิเสธซ้ำ)
-  Future<String?> retry(Map<String, dynamic> entry) async {
+  Future<String?> retry(FailedEditRecord entry) async {
     final service = _service;
     if (service == null) return 'ออฟไลน์อยู่ — ส่งใหม่ไม่ได้';
     _busyId = keyOf(entry);
@@ -133,7 +129,7 @@ class FailedEditsViewModel extends ChangeNotifier {
   }
 
   /// ทิ้งรายการเดียว — ผู้ใช้ยืนยันไม่เอาค่าที่เคยแก้แล้ว
-  Future<void> discard(Map<String, dynamic> entry) async {
+  Future<void> discard(FailedEditRecord entry) async {
     final service = _service;
     if (service == null) return;
     _busyId = keyOf(entry);
@@ -141,6 +137,8 @@ class FailedEditsViewModel extends ChangeNotifier {
     try {
       await service.discardFailedEdit(entry);
       await load();
+    } catch (_) {
+      // prefs พัง — รายการยังอยู่ เดี๋ยว view รีเฟรชเห็นเหมือนเดิม
     } finally {
       _busyId = null;
       _safeNotify();
@@ -149,7 +147,9 @@ class FailedEditsViewModel extends ChangeNotifier {
 
   /// ทิ้งทั้งหมด — ปุ่ม "ล้างรายการ"
   Future<void> discardAll() async {
-    await _service?.discardAllFailedEdits();
+    try {
+      await _service?.discardAllFailedEdits();
+    } catch (_) {}
     await load();
   }
 }

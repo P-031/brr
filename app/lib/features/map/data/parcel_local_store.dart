@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
 
 /// uuid v4 ในเครื่อง — ใช้เป็น serverId ของกิจกรรม (backend
 /// บังคับ id เป็น uuid + dedup ด้วย id นี้ ห้ามเปลี่ยนข้าม retry)
@@ -30,6 +31,10 @@ String _newUuid() {
 /// จำนวนการแก้ไขที่ server ปฏิเสธค้างอยู่ — UI ฟังตัวนี้เพื่อ
 /// refresh badge/แจ้งเตือนทันที ไม่ต้องเปิดเมนูถึงจะเห็น
 final failedEditsCount = ValueNotifier<int>(0);
+
+/// จำนวนกิจกรรมที่คิวรอส่งอัตโนมัติ (กดนำส่งแล้วเน็ตหลุด) —
+/// chip "รอส่ง" บน home listen ตัวนี้ ไม่ต้องเปิดหน้านำส่งก่อน
+final queuedActivitiesCount = ValueNotifier<int>(0);
 
 class ParcelLocalStore {
   ParcelLocalStore();
@@ -80,6 +85,7 @@ class ParcelLocalStore {
     // badge งานค้างเป็นของ user คนก่อน — รีเซ็ตรอ seedCountFor
     // อ่านค่า scoped ของ user ใหม่ (logout → 0 ทันที ไม่โชว์ของคนอื่น)
     failedEditsCount.value = 0;
+    queuedActivitiesCount.value = 0;
     if (uid == null) return;
     final prefs = await SharedPreferences.getInstance();
     for (final base in _scopedKeys) {
@@ -121,8 +127,22 @@ class ParcelLocalStore {
   /// คิวต้องแชร์ทั้งแอปไม่งั้น serialize ไม่ได้ผล
   static Future<void> _writeQueue = Future.value();
 
+  /// @visibleForTesting — คิวเป็น static future ข้าม instance;
+  /// teardown ของ widget test เผา FakeAsync zone ทิ้งทำ callback
+  /// ปลดคิวของเทสก่อนค้างไม่ complete ลากเทสถัดไปรอไม่จบ —
+  /// setUp ของเทสเรียกรีเซ็ตเพื่อ isolate คิวต่อเทส
+  static void resetWriteQueueForTest() {
+    _writeQueue = Future.value();
+  }
+
   static Future<T> _serialized<T>(Future<T> Function() op) {
-    final run = _writeQueue.then((_) => op());
+    // watchdog 15s — op ค้างถาวร (เคยเจอในเทสที่ future ผูก
+    // FakeAsync zone ที่ตายไปแล้ว) จะลากทุก IO หลังรอไม่จบ;
+    // timeout แล้วปล่อยคิวเดินต่อ — op เดิมอาจทำงานต่อข้างหลัง
+    // แต่ยังดีกว่าคิวตายทั้งชุด
+    final run = _writeQueue.then(
+      (_) => op().timeout(const Duration(seconds: 15)),
+    );
     _writeQueue = run.then((_) {}, onError: (_) {});
     return run;
   }
@@ -179,6 +199,107 @@ class ParcelLocalStore {
       await tmp.rename(f.path);
     } catch (_) {}
   }
+
+  // ---- list แปลงหน้ากิจกรรม (เพจแรกตัวกรองว่าง — SWR เช่นกัน) ----
+
+  static const _plotsListCacheName = 'plots_list.json';
+
+  Future<File> _plotsListFile() async => File(
+    '${(await getApplicationDocumentsDirectory()).path}/${_k(_plotsListCacheName)}',
+  );
+
+  /// body ดิบของเพจแรก /plots ล่าสุด — null ถ้าไม่เคยโหลด
+  Future<String?> readPlotsListCache() async {
+    try {
+      final f = await _plotsListFile();
+      if (!await f.exists()) return null;
+      return await f.readAsString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> writePlotsListCache(String body) async {
+    try {
+      final f = await _plotsListFile();
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(body, flush: true);
+      await tmp.rename(f.path);
+    } catch (_) {}
+  }
+
+  /// เวลาที่เขียน cache list ล่าสุด (mtime ไฟล์) — ป้าย "อัปเดต
+  /// ล่าสุด" ให้ผู้ใช้รู้ว่าข้อมูลที่เห็นเก่าแค่ไหน
+  Future<DateTime?> plotsListCacheTime() async {
+    try {
+      final f = await _plotsListFile();
+      return await f.exists() ? await f.lastModified() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---- detail ต่อแปลง (SWR — เสิร์ฟของเก่าทันทีแล้ว fetch ทับ) ----
+
+  /// ไฟล์เดียวเก็บ {plotId: {at, data}} — เขียนทุกครั้งที่
+  /// /plots/:id สำเร็จ; prune เก็บเฉพาะล่าสุด [_plotDetailMax] แปลง
+  static const _plotDetailCacheName = 'plot_details.json';
+  static const _plotDetailMax = 200;
+
+  Future<File> _plotDetailFile() async => File(
+    '${(await getApplicationDocumentsDirectory()).path}/${_k(_plotDetailCacheName)}',
+  );
+
+  Future<Map<String, dynamic>> _readPlotDetailMap() async {
+    try {
+      final f = await _plotDetailFile();
+      if (!await f.exists()) return {};
+      final d = jsonDecode(await f.readAsString());
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// detail ที่ cache ไว้ของแปลง — null ถ้าไม่เคยเปิด/อ่านไม่ได้
+  Future<Map<String, dynamic>?> readPlotDetail(String id) async {
+    final e = (await _readPlotDetailMap())[id];
+    if (e is! Map) return null;
+    final data = e['data'];
+    return data is Map ? Map<String, dynamic>.from(data) : null;
+  }
+
+  /// เวลาที่ fetch detail ของแปลงนี้ล่าสุด (`at` ใน entry) —
+  /// ป้าย "อัปเดตล่าสุด" หน้ารายละเอียด
+  Future<DateTime?> readPlotDetailAt(String id) async {
+    final e = (await _readPlotDetailMap())[id];
+    if (e is! Map) return null;
+    final at = e['at'];
+    return at is num ? DateTime.fromMillisecondsSinceEpoch(at.toInt()) : null;
+  }
+
+  Future<void> writePlotDetail(String id, Map<String, dynamic> data) =>
+      _serialized(() async {
+        final map = await _readPlotDetailMap();
+        map[id] = {'at': DateTime.now().millisecondsSinceEpoch, 'data': data};
+        if (map.length > _plotDetailMax) {
+          final keys = map.keys.toList()
+            ..sort(
+              (a, b) => ((map[a]?['at'] as num?) ?? 0).compareTo(
+                (map[b]?['at'] as num?) ?? 0,
+              ),
+            );
+          for (final k in keys.take(map.length - _plotDetailMax)) {
+            map.remove(k);
+          }
+        }
+        try {
+          final f = await _plotDetailFile();
+          final tmp = File('${f.path}.tmp');
+          await tmp.writeAsString(jsonEncode(map), flush: true);
+          await tmp.rename(f.path);
+        } catch (_) {}
+      });
 
   // ---- รูปถ่าย — image_picker คืนไฟล์ใน temp cache ที่ระบบล้าง ----
   // ได้ทุกเมื่อ; draft/activity เก็บแค่ path เลยต้องย้ายมา documents
@@ -241,7 +362,7 @@ class ParcelLocalStore {
     }
 
     for (final d in await loadDrafts()) {
-      collect(d.meta?['photos']);
+      collect(d.meta?.photos);
     }
     for (final a in await _loadActivities()) {
       collect(a['photos']);
@@ -281,6 +402,85 @@ class ParcelLocalStore {
     }
     return out;
   }
+
+  // ---- ประวัติค้นหาแปลงบนแผนที่ ----
+
+  static const _searchHistoryKey = 'search_history';
+  static const _searchHistoryMax = 5;
+
+  /// คำค้นล่าสุดก่อน — prefs เสีย/ไม่เคยมี = list ว่าง (ไม่ throw)
+  Future<List<String>> loadSearchHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_k(_searchHistoryKey));
+    if (raw == null) return [];
+    try {
+      final d = jsonDecode(raw);
+      if (d is! List) return [];
+      return [
+        for (final s in d)
+          if (s is String) s,
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// บันทึกคำค้น — คำเดิมขึ้นหัว list, cap [_searchHistoryMax];
+  /// ผ่าน write queue เดียวกับอย่างอื่นกัน race ตอนบันทึกซ้อน
+  Future<void> pushSearchHistory(String q) => _serialized(() async {
+    final t = q.trim();
+    if (t.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final items = await loadSearchHistory()
+      ..remove(t)
+      ..insert(0, t);
+    if (items.length > _searchHistoryMax) {
+      items.length = _searchHistoryMax;
+    }
+    await prefs.setString(_k(_searchHistoryKey), jsonEncode(items));
+  });
+
+  Future<void> removeSearchHistory(String q) => _serialized(() async {
+    final prefs = await SharedPreferences.getInstance();
+    final items = await loadSearchHistory()
+      ..remove(q);
+    await prefs.setString(_k(_searchHistoryKey), jsonEncode(items));
+  });
+
+  // ---- ตำแหน่งกล้องแผนที่ล่าสุด ----
+
+  static const _lastCameraKey = 'last_camera';
+
+  /// กล้องล่าสุดที่ผู้ใช้ดูอยู่ — null = ยังไม่เคยบันทึก/ข้อมูลเสีย
+  /// (clamp zoom กันค่าเพี้ยนจากเวอร์ชันเก่า/เขียนพัง)
+  Future<({double lat, double lng, double zoom})?> loadLastCamera() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_k(_lastCameraKey));
+    if (raw == null) return null;
+    try {
+      final d = jsonDecode(raw);
+      if (d is! Map) return null;
+      final lat = (d['lat'] as num?)?.toDouble();
+      final lng = (d['lng'] as num?)?.toDouble();
+      final zoom = (d['zoom'] as num?)?.toDouble();
+      if (lat == null || lng == null || zoom == null) return null;
+      if (lat.abs() > 90 || lng.abs() > 180) return null;
+      return (lat: lat, lng: lng, zoom: zoom.clamp(2.0, 21.0));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// จำกล้องล่าสุด (ยิงจาก onCameraIdle/dispose — gesture ละครั้ง
+  /// ไม่บ่อย) เปิดแผนที่รอบหน้ากลับมาจุดเดิมแทน auto-locate
+  Future<void> saveLastCamera(double lat, double lng, double zoom) =>
+      _serialized(() async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          _k(_lastCameraKey),
+          jsonEncode({'lat': lat, 'lng': lng, 'zoom': zoom}),
+        );
+      });
 
   // ---- ร่างแปลง ----
 
@@ -329,7 +529,10 @@ class ParcelLocalStore {
       variety: d.variety,
       owner: d.owner,
       productionYear: d.productionYear,
-      meta: {...?d.meta, 'confirmedAt': DateTime.now().toIso8601String()},
+      meta: ParcelMeta({
+        ...?d.meta?.raw,
+        'confirmedAt': DateTime.now().toIso8601String(),
+      }),
       status: 'confirmed',
       points: d.points,
       isDraft: d.isDraft,
@@ -348,23 +551,23 @@ class ParcelLocalStore {
   /// คืนของเดิม ไม่เขียนทับ
   Future<String> ensureClientId(Parcel draft, String newId) =>
       _serialized(() async {
-        final raw = draft.meta?['clientId'];
-        if (raw is String && raw.isNotEmpty) return raw;
+        final raw = draft.meta?.clientId;
+        if (raw != null && raw.isNotEmpty) return raw;
         final prefs = await SharedPreferences.getInstance();
         final drafts = await loadDrafts();
         final i = drafts.indexWhere((d) => d.id == draft.id);
         if (i < 0) return newId;
         final d = drafts[i];
         // ระหว่างรอ queue อาจมีใคร stamp ไปแล้ว — เช็คซ้ำก่อนเขียน
-        final existing = d.meta?['clientId'];
-        if (existing is String && existing.isNotEmpty) return existing;
+        final existing = d.meta?.clientId;
+        if (existing != null && existing.isNotEmpty) return existing;
         drafts[i] = Parcel(
           id: d.id,
           name: d.name,
           variety: d.variety,
           owner: d.owner,
           productionYear: d.productionYear,
-          meta: {...?d.meta, 'clientId': newId},
+          meta: ParcelMeta({...?d.meta?.raw, 'clientId': newId}),
           status: d.status,
           points: d.points,
           isDraft: d.isDraft,
@@ -405,8 +608,7 @@ class ParcelLocalStore {
       final removed = <Parcel>[];
       drafts.removeWhere((d) {
         if (d.status != 'confirmed') return false;
-        final stamp =
-            DateTime.tryParse('${d.meta?['confirmedAt'] ?? ''}') ?? d.savedAt;
+        final stamp = d.meta?.confirmedAt ?? d.savedAt;
         final prune = stamp == null || stamp.isBefore(cutoff);
         if (prune) removed.add(d);
         return prune;
@@ -417,10 +619,7 @@ class ParcelLocalStore {
         jsonEncode([for (final d in drafts) d.toJson()]),
       );
       await _deleteUnreferenced(
-        removed.expand((d) {
-          final ph = d.meta?['photos'];
-          return ph is List ? ph : const [];
-        }),
+        removed.expand((d) => d.meta?.photos ?? const []),
       );
       return removed.length;
     });
@@ -439,10 +638,7 @@ class ParcelLocalStore {
     // ไม่ให้ op ทั้งตัวรายงาน fail ทั้งที่ลบ entry สำเร็จ
     // ไฟล์ที่ record อื่นยังอ้าง (ร่างใหม่/กิจกรรม) ไม่ถูกลบ
     await _deleteUnreferenced(
-      removed.expand((d) {
-        final ph = d.meta?['photos'];
-        return ph is List ? ph : const [];
-      }),
+      removed.expand((d) => d.meta?.photos ?? const []),
     );
   });
 
@@ -716,6 +912,7 @@ class ParcelLocalStore {
     final removed = items.where((a) => a['id'] == id).toList();
     items.removeWhere((a) => a['id'] == id);
     await prefs.setString(_k(_activityKey), jsonEncode(items));
+    _syncQueuedCount(items);
     for (final a in removed) {
       final ph = a['photos'];
       await _deleteUnreferenced(ph is List ? ph : const []);
@@ -748,6 +945,14 @@ class ParcelLocalStore {
     return uuid;
   });
 
+  /// นับรายการที่ submitStatus == 'queued' เข้า notifier กลาง —
+  /// เรียกทุกครั้งหลังเขียน _activityKey (สถานะเปลี่ยนผ่าน
+  /// setActivitySubmitStatus / รายการหายผ่าน remove เท่านั้น)
+  void _syncQueuedCount(List<Map<String, dynamic>> items) {
+    queuedActivitiesCount.value =
+        items.where((a) => a['submitStatus'] == 'queued').length;
+  }
+
   /// อัปเดต submitStatus ของกิจกรรม (pending/queued/failed/sent) —
   /// หน้านำส่งใช้แยก tab ตามสถานะนี้
   Future<void> setActivitySubmitStatus(
@@ -767,6 +972,7 @@ class ParcelLocalStore {
       'version': ?version,
     };
     await prefs.setString(_k(_activityKey), jsonEncode(items));
+    _syncQueuedCount(items);
   });
 
   // ---- จุดเสี่ยงภัยพิบัติ — เก็บลงเครื่องก่อน รอ endpoint backend ----

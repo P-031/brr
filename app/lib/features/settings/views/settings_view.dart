@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/settings/viewmodels/settings_viewmodel.dart';
 
 /// หน้าตั้งค่า — เวอร์ชั่นแอป (กดเปิด Play Store) + สำรองข้อมูล
@@ -85,9 +86,11 @@ class _SettingsBody extends StatelessWidget {
     final vm = context.read<SettingsViewModel>();
     final ok = await vm.openPlayStore();
     if (!ok && context.mounted) {
-      ScaffoldMessenger.of(
+      await showResultDialog(
         context,
-      ).showSnackBar(const SnackBar(content: Text('เปิด Play Store ไม่ได้')));
+        success: false,
+        title: 'เปิด Play Store ไม่ได้',
+      );
     }
   }
 
@@ -96,21 +99,19 @@ class _SettingsBody extends StatelessWidget {
     try {
       final path = await vm.backup();
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          duration: const Duration(seconds: 5),
-          content: Text('สำรองข้อมูลแล้ว\n$path'),
-        ),
+      await showResultDialog(
+        context,
+        success: true,
+        title: 'สำรองข้อมูลแล้ว',
+        message: path,
       );
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'สำรองข้อมูลไม่สำเร็จ — '
-            '${'$e'.replaceFirst('Exception: ', '')}',
-          ),
-        ),
+      await showResultDialog(
+        context,
+        success: false,
+        title: 'สำรองข้อมูลไม่สำเร็จ',
+        message: '$e'.replaceFirst('Exception: ', ''),
       );
     }
   }

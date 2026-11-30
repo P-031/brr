@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -21,6 +22,10 @@ class SettingsService {
   /// ความลับ) + `photos/` (รูปที่ persist ของร่างแปลง/กิจกรรม)
   /// คืน path ของโฟลเดอร์ backup ให้ UI แจ้งผู้ใช้
   Future<String> exportBackup() async {
+    // web ไม่มี external storage / filesystem — export ทำไม่ได้
+    if (kIsWeb) {
+      throw Exception('สำรองข้อมูลยังไม่รองรับบนเว็บ');
+    }
     final prefs = await SharedPreferences.getInstance();
     final data = <String, dynamic>{
       'appVersion': AppInfo.version,

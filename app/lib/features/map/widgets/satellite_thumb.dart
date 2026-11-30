@@ -47,7 +47,15 @@ class SatelliteThumb extends StatelessWidget {
                 child: Icon(Iconsax.map_1, color: Colors.white54, size: 28),
               )
             : FutureBuilder<SatThumb>(
-                future: loader(cacheKey, points, width.round(), height.round()),
+                // width=double.infinity (หน้ารายละเอียด) — .round() บน
+                // Infinity throw "Infinity or NaN toInt" → จอแดง;
+                // cap ตาม cacheWidth 800 ที่ใช้กับรูปจริงข้างๆ
+                future: loader(
+                  cacheKey,
+                  points,
+                  width.isFinite ? width.round() : 800,
+                  height.isFinite ? height.round() : 400,
+                ),
                 builder: (context, snap) {
                   final t = snap.data;
                   if (t == null) {

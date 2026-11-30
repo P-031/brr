@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
@@ -6,6 +6,7 @@ import 'package:iconsax/iconsax.dart';
 import 'package:brr/core/utils/thai_date.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/core/widgets/skeleton.dart';
 import 'package:brr/features/map/models/measurement_result.dart';
 import 'package:brr/features/map/models/parcel.dart';
@@ -42,9 +43,20 @@ class DraftsView extends StatelessWidget {
   /// officer → ฟอร์มแก้ไขมีตัวเลือกชาวไร่เจ้าของแปลง
   final bool isOfficer;
 
-  void _toast(BuildContext context, String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-  }
+  /// label บนแถบเครื่องมือตามตัวกรองที่เลือกอยู่
+  String get _filterLabel => switch (vm.statusFilter) {
+    'confirmed' => 'ยืนยันแล้ว',
+    'pending' => 'ยังไม่ยืนยัน',
+    _ => 'ทั้งหมด',
+  };
+
+  /// แจ้งผลการกระทำ — dialog กลางจอ (เดิม snackbar)
+  Future<void> _result(
+    BuildContext context,
+    String? err,
+    String okMsg,
+    String failTitle,
+  ) => showActionResult(context, err: err, okMsg: okMsg, failTitle: failTitle);
 
   /// แก้ไข — เปิดฟอร์มบันทึกการวัดที่ prefill จากร่าง ผลลัพธ์
   /// บันทึกทับร่างเดิม (ร่างใหม่/ส่งจริงตามปุ่มที่กดในฟอร์ม)
@@ -64,9 +76,11 @@ class DraftsView extends StatelessWidget {
     if (result == null || !context.mounted) return;
     final err = await vm.applyEdit(p, result);
     if (!context.mounted) return;
-    _toast(
+    await _result(
       context,
-      err ?? (result.draft ? 'บันทึกร่างแล้ว' : 'บันทึกแปลงแล้ว'),
+      err,
+      result.draft ? 'บันทึกร่างแล้ว' : 'บันทึกแปลงแล้ว',
+      'บันทึกไม่สำเร็จ',
     );
   }
 
@@ -75,20 +89,36 @@ class DraftsView extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        icon: const Icon(Iconsax.tick_circle, color: AppColors.green, size: 28),
-        title: const Text('ยืนยันบันทึกแปลง'),
-        content: Text(
-          'ส่ง "${_landNo(p)}" ขึ้น server ด้วยข้อมูลที่บันทึกไว้'
-          ' — ร่างจะถูกบันทึกว่า "ยืนยันแล้ว" และแก้ไขไม่ได้อีก',
+        title: const Row(
+          children: [
+            Icon(Iconsax.tick_circle, color: AppColors.green, size: 28),
+            SizedBox(width: 10),
+            Text('ยืนยันบันทึกแปลง'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              ' ส่ง "${_landNo(p)}" ขึ้น server ด้วยข้อมูลที่บันทึกไว้',
+              style: const TextStyle(fontSize: 18, height: 1.5),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              ' ร่างจะถูกบันทึกว่า "ยืนยันแล้ว" และแก้ไขไม่ได้อีก',
+              style: TextStyle(fontSize: 19, height: 1.5),
+            ),
+          ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('ยกเลิก', style: TextStyle(fontSize: 17)),
+            child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('ยืนยัน', style: TextStyle(fontSize: 17)),
+            child: const Text('ยืนยัน', style: TextStyle(fontSize: 18)),
           ),
         ],
       ),
@@ -96,31 +126,47 @@ class DraftsView extends StatelessWidget {
     if (ok != true || !context.mounted) return;
     final err = await vm.confirm(p);
     if (!context.mounted) return;
-    _toast(context, err ?? 'บันทึกแปลงขึ้น server แล้ว');
+    await _result(context, err, 'บันทึกแปลงขึ้น server แล้ว', 'นำส่งไม่สำเร็จ');
   }
 
   Future<void> _delete(BuildContext context, Parcel p) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        icon: const Icon(Iconsax.trash, color: Colors.red, size: 28),
-        title: const Text('ลบฉบับร่าง'),
-        content: Text(
-          'ลบ "${_landNo(p)}" ออกจากเครื่องถาวร — ข้อมูลร่างไม่ได้ส่งขึ้น'
-          ' server ลบแล้วกู้ไม่ได้',
+        title: const Row(
+          children: [
+            Icon(Iconsax.trash, color: Colors.red, size: 28),
+            SizedBox(width: 10),
+            Text('ลบฉบับร่าง'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              ' ลบ "${_landNo(p)}" ออกจากเครื่องถาวร',
+              style: const TextStyle(fontSize: 18, height: 1.5),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              ' ข้อมูลร่างไม่ได้ส่งขึ้น server ลบแล้วกู้ไม่ได้',
+              style: TextStyle(fontSize: 19, height: 1.5),
+            ),
+          ],
         ),
         actions: [
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Colors.black87),
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('ยกเลิก', style: TextStyle(fontSize: 17)),
+            child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFFDC4444),
             ),
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('ลบ', style: TextStyle(fontSize: 17)),
+            child: const Text('ลบ', style: TextStyle(fontSize: 18)),
           ),
         ],
       ),
@@ -142,24 +188,36 @@ class DraftsView extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        icon: const Icon(
-          Icons.cloud_download,
-          color: AppColors.green,
-          size: 32,
+        title: const Row(
+          children: [
+            Icon(Icons.cloud_download, color: AppColors.green, size: 32),
+            SizedBox(width: 10),
+            Text('ดาวน์โหลดข้อมูลจุดเสี่ยง'),
+          ],
         ),
-        title: const Text('ดาวน์โหลดข้อมูลจุดเสี่ยง'),
-        content: const Text(
-          'คุณต้องการดาวน์โหลดหรืออัปเดตข้อมูลจุดเสี่ยง'
-          'ภัยพิบัติล่าสุดใช่หรือไม่',
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              ' ดาวน์โหลด/อัปเดตข้อมูลจุดเสี่ยงภัยพิบัติลงเครื่อง',
+              style: TextStyle(fontSize: 18, height: 1.5),
+            ),
+            SizedBox(height: 12),
+            Text(
+              ' จุดเสี่ยงในเครื่องจะถูกรวมกับชุดล่าสุดจาก server',
+              style: TextStyle(fontSize: 19, height: 1.5),
+            ),
+          ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('ยกเลิก', style: TextStyle(fontSize: 17)),
+            child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('ยืนยัน', style: TextStyle(fontSize: 17)),
+            child: const Text('ยืนยัน', style: TextStyle(fontSize: 18)),
           ),
         ],
       ),
@@ -167,7 +225,12 @@ class DraftsView extends StatelessWidget {
     if (ok != true || !context.mounted) return;
     final err = await vm.downloadRiskData();
     if (!context.mounted) return;
-    _toast(context, err ?? 'ดาวน์โหลดข้อมูลจุดเสี่ยงล่าสุดแล้ว');
+    await _result(
+      context,
+      err,
+      'ดาวน์โหลดข้อมูลจุดเสี่ยงล่าสุดแล้ว',
+      'ดาวน์โหลดไม่สำเร็จ',
+    );
   }
 
   /// ฟิลเตอร์สถานะ — bottom sheet เลือก ทั้งหมด/ยืนยันแล้ว/ยังไม่ยืนยัน
@@ -256,26 +319,7 @@ class DraftsView extends StatelessWidget {
       },
       child: Scaffold(
         backgroundColor: const Color(0xFFF4F4F4),
-        appBar: brrAppBar(
-          'ข้อมูลฉบับร่าง',
-          actions: [
-            IconButton(
-              tooltip: 'ตัวกรองสถานะ',
-              icon: const Icon(Iconsax.setting_4, size: 26),
-              onPressed: () => _openFilter(context),
-            ),
-            IconButton(
-              tooltip: 'รีเฟรช',
-              icon: const Icon(Icons.autorenew, size: 24),
-              onPressed: vm.refresh,
-            ),
-            IconButton(
-              tooltip: 'ดาวน์โหลดจุดเสี่ยง',
-              icon: const Icon(Icons.cloud_download, size: 26),
-              onPressed: () => _downloadRisk(context),
-            ),
-          ],
-        ),
+        appBar: brrAppBar('ข้อมูลฉบับร่าง'),
         // ปุ่มเข้าโหมดวัด — แสดงเฉพาะเมื่อเป็นหน้าคั่นก่อนวัด
         bottomNavigationBar: onStartMeasure == null
             ? null
@@ -301,111 +345,170 @@ class DraftsView extends StatelessWidget {
                   ),
                 ),
               ),
-        body: ListenableBuilder(
-          listenable: vm,
-          builder: (context, _) {
-            if (vm.loading) {
-              // skeleton รูปการ์ดจริง — thumb ซ้าย + ข้อความ +
-              // คอลัมน์ขวา (⋮/ยืนยัน) ตำแหน่งเดียวกับ _DraftCard
-              return SkeletonPulse(
-                child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-                  itemCount: 3,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (_, _) => const _DraftCardSkeleton(),
-                ),
-              );
-            }
-            if (vm.drafts.isEmpty) {
-              return const Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Iconsax.document, size: 56, color: Colors.black26),
-                    SizedBox(height: 12),
-                    Text(
-                      'ยังไม่มีข้อมูลฉบับร่าง',
-                      style: TextStyle(fontSize: 16, color: Colors.black45),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'แปลงที่กด "บันทึกข้อมูลลงเครื่อง" จะมาแสดงที่นี่',
-                      style: TextStyle(fontSize: 13, color: Colors.black38),
-                    ),
-                  ],
-                ),
-              );
-            }
-            final visible = vm.filteredDrafts;
-            if (visible.isEmpty) {
-              return const Center(
-                child: Text(
-                  'ไม่มีรายการตามสถานะที่เลือก',
-                  style: TextStyle(fontSize: 15, color: Colors.black45),
-                ),
-              );
-            }
-            final shown = vm.visibleDrafts;
-            return ListView.separated(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-              itemCount: shown.length + 1,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, i) {
-                // ท้าย list — ปุ่มโหลดเพิ่ม (เหมือนหน้ากิจกรรมแปลง)
-                // หรือข้อความครบแล้วถ้าเคยต้องกดเพิ่ม
-                if (i == shown.length) {
-                  if (!vm.hasMore) {
-                    if (visible.length <= DraftsViewModel.pageSize) {
-                      return const SizedBox.shrink();
-                    }
-                    return Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Center(
-                        child: Text(
-                          'แสดงครบ ${visible.length} รายการแล้ว',
-                          style: const TextStyle(
-                            color: Colors.black45,
-                            fontSize: 14,
-                          ),
+        body: Column(
+          children: [
+            // แถบเครื่องมือเหนือการ์ด — ชุดเดียวกับหน้าอนุมัติคำขอ
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 6, 0),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  ListenableBuilder(
+                    listenable: vm,
+                    builder: (context, _) => TextButton.icon(
+                      onPressed: () => _openFilter(context),
+                      icon: const Icon(Iconsax.setting_4, size: 24),
+                      label: Text(
+                        _filterLabel,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
                         ),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.black87,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    iconSize: 32,
+                    padding: const EdgeInsets.all(12),
+                    icon: const Icon(Icons.autorenew),
+                    tooltip: 'รีเฟรช',
+                    onPressed: vm.refresh,
+                  ),
+                  IconButton(
+                    iconSize: 32,
+                    padding: const EdgeInsets.all(12),
+                    icon: const Icon(Icons.cloud_download),
+                    tooltip: 'ดาวน์โหลดจุดเสี่ยง',
+                    onPressed: () => _downloadRisk(context),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: vm,
+                builder: (context, _) {
+                  if (vm.loading) {
+                    // skeleton รูปการ์ดจริง — thumb ซ้าย + ข้อความ +
+                    // คอลัมน์ขวา (⋮/ยืนยัน) ตำแหน่งเดียวกับ _DraftCard
+                    return SkeletonPulse(
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+                        itemCount: 3,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (_, _) => const _DraftCardSkeleton(),
                       ),
                     );
                   }
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: vm.loadMore,
-                        icon: const Icon(Iconsax.arrow_down, size: 24),
-                        label: const Text(
-                          'โหลดเพิ่ม',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
+                  if (vm.drafts.isEmpty) {
+                    return const Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Iconsax.document,
+                            size: 80,
+                            color: Colors.black26,
                           ),
-                        ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.green,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
+                          SizedBox(height: 16),
+                          Text(
+                            'ยังไม่มีข้อมูลฉบับร่าง',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.black45,
+                            ),
+                          ),
+                          SizedBox(height: 8),
+                          Text(
+                            'แปลงที่กด "บันทึกข้อมูลลงเครื่อง" จะมาแสดงที่นี่',
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: Colors.black38,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
+                    );
+                  }
+                  final visible = vm.filteredDrafts;
+                  if (visible.isEmpty) {
+                    return const Center(
+                      child: Text(
+                        'ไม่มีรายการตามสถานะที่เลือก',
+                        style: TextStyle(fontSize: 15, color: Colors.black45),
+                      ),
+                    );
+                  }
+                  final shown = vm.visibleDrafts;
+                  return ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+                    itemCount: shown.length + 1,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (context, i) {
+                      // ท้าย list — ปุ่มโหลดเพิ่ม (เหมือนหน้ากิจกรรมแปลง)
+                      // หรือข้อความครบแล้วถ้าเคยต้องกดเพิ่ม
+                      if (i == shown.length) {
+                        if (!vm.hasMore) {
+                          if (visible.length <= DraftsViewModel.pageSize) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Center(
+                              child: Text(
+                                'แสดงครบ ${visible.length} รายการแล้ว',
+                                style: const TextStyle(
+                                  color: Colors.black45,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              onPressed: vm.loadMore,
+                              icon: const Icon(Iconsax.arrow_down, size: 24),
+                              label: const Text(
+                                'โหลดเพิ่ม',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.green,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+                      final p = shown[i];
+                      return _DraftCard(
+                        p,
+                        loader: vm.satThumb,
+                        busy: vm.busyId == p.id,
+                        onTap: () => _openInfo(context, p),
+                        onEdit: () => _edit(context, p),
+                        onConfirm: () => _confirm(context, p),
+                        onDelete: () => _delete(context, p),
+                      );
+                    },
                   );
-                }
-                final p = shown[i];
-                return _DraftCard(
-                  p,
-                  loader: vm.satThumb,
-                  busy: vm.busyId == p.id,
-                  onTap: () => _openInfo(context, p),
-                  onEdit: () => _edit(context, p),
-                  onConfirm: () => _confirm(context, p),
-                  onDelete: () => _delete(context, p),
-                );
-              },
-            );
-          },
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -660,11 +763,7 @@ class _DraftDetailView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final metaPhotos = p.meta?['photos'];
-    final photos = [
-      if (metaPhotos is List)
-        for (final x in metaPhotos) '$x',
-    ];
+    final photos = [for (final x in p.meta?.photos ?? const []) '$x'];
     return Scaffold(
       backgroundColor: const Color(0xFFF4F4F4),
       appBar: brrAppBar('รายละเอียดฉบับร่าง'),
@@ -728,9 +827,10 @@ class _DraftDetailView extends StatelessWidget {
                       for (final path in photos)
                         ClipRRect(
                           borderRadius: BorderRadius.circular(10),
-                          child: Image.file(
-                            File(path),
+                          child: appFileImage(
+                            path,
                             fit: BoxFit.cover,
+                            cacheWidth: 320,
                             errorBuilder: (_, _, _) => Container(
                               color: Colors.black12,
                               child: const Icon(

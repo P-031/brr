@@ -6,7 +6,6 @@ import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/core/widgets/sheet_close_button.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
-import 'package:brr/core/utils/json_safe.dart';
 
 /// (icon, พื้น, ขอบ/ตัวหนังสือ) ต่อประเภทจุดเสี่ยง — 3 สีต่างชัด
 /// ตามโจทย์: น้ำท่วม=แดง, แห้งแล้ง=ส้ม, น้ำท่วม-แล้ง 50-50=เหลือง
@@ -106,10 +105,10 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
     widget.vm.riskPoint().then((r) {
       if (r == null || !mounted) return;
       setState(() {
-        _type ??= '${r['type'] ?? ''}'.isEmpty ? null : '${r['type']}';
-        _nameCtrl.text = '${r['name'] ?? ''}';
-        _noteCtrl.text = '${r['note'] ?? ''}';
-        _severity = toIntOrNull(r['severity']) ?? 3;
+        _type ??= r.type;
+        _nameCtrl.text = r.name ?? '';
+        _noteCtrl.text = r.note ?? '';
+        _severity = r.severity ?? 3;
       });
     });
   }
@@ -132,7 +131,7 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
           const SizedBox(height: 14),
           const Text(
             'กรุณาเลือกประเภทจุดเสี่ยง',
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 18),
           SizedBox(
@@ -140,7 +139,7 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
             child: FilledButton(
               style: FilledButton.styleFrom(backgroundColor: AppColors.green),
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('ตกลง', style: TextStyle(fontSize: 16)),
+              child: const Text('ตกลง', style: TextStyle(fontSize: 18)),
             ),
           ),
         ],

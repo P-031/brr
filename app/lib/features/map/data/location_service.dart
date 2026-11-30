@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -5,6 +7,11 @@ import 'package:latlong2/latlong.dart';
 /// stream used by walk-measure mode. Views never call Geolocator
 /// directly.
 class LocationService {
+  /// ความคลาดเคลื่อน (เมตร) ของ fix ล่าสุดจาก [currentPosition] —
+  /// view ใช้วาดวงกลม accuracy รอบจุดตำแหน่งบนแผนที่
+  double? get lastAccuracy => _lastAccuracy;
+  double? _lastAccuracy;
+
   /// Ensures location services are on and permission granted.
   Future<bool> ensurePermission() async {
     if (!await Geolocator.isLocationServiceEnabled()) return false;
@@ -27,20 +34,34 @@ class LocationService {
   /// รอ fix ใหม่แต่จำกัด 10 วิ — เครื่องไม่มี fix เดิมจะได้
   /// fallback เร็วแทนที่จะรอค้าง
   Future<LatLng?> currentPosition() async {
-    if (!await ensurePermission()) return null;
+    try {
+      // หุ้ม timeout — บน web requestPermission คือ popup ของ
+      // browser: ถ้า user ไม่ตอบ future จะค้างตลอดและ _locating
+      // หมุนไม่หยุด; ครบเวลา = ถือว่าไม่ได้สิทธิ์ กด GPS ใหม่ได้
+      if (!await ensurePermission().timeout(const Duration(seconds: 8))) {
+        return null;
+      }
+    } catch (_) {
+      return null;
+    }
     // lastKnown ใช้ได้เฉพาะที่สด (<60 วิ) — fix เก่าจากที่อื่น
-    // จะพาแผนที่วาร์ปไปจุดผิด
-    final last = await Geolocator.getLastKnownPosition();
+    // จะพาแผนที่วาร์ปไปจุดผิด; web ไม่รองรับ getLastKnownPosition
+    // (geolocator_web throw UnsupportedError) ข้ามไป fix ใหม่เลย
+    final last = kIsWeb ? null : await Geolocator.getLastKnownPosition();
     final fresh =
         last != null &&
         DateTime.now().difference(last.timestamp).inSeconds < 60;
-    if (fresh) return LatLng(last.latitude, last.longitude);
+    if (fresh) {
+      _lastAccuracy = last.accuracy;
+      return LatLng(last.latitude, last.longitude);
+    }
     try {
       final p = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           timeLimit: Duration(seconds: 10),
         ),
       );
+      _lastAccuracy = p.accuracy;
       return LatLng(p.latitude, p.longitude);
     } catch (_) {
       // fix ใหม่ไม่ได้ — ทิ้ง fix เก่าไปดีกว่าส่งพิกัดผิด

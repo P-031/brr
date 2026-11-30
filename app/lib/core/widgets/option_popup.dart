@@ -16,28 +16,64 @@ Future<int?> showOptionPopup(
   String? searchHint,
 }) => showDialog<int>(
   context: context,
-  builder: (ctx) {
-    // query/controller ต้องอยู่นอก StatefulBuilder — ไม่งั้นโดน
-    // reset ทุก rebuild; ใช้ controller เพื่อให้ปุ่ม X ล้างข้อความได้
-    var query = '';
-    final searchCtrl = TextEditingController();
-    return StatefulBuilder(
-      builder: (ctx, setDialogState) {
-        // ตรงก่อน — ไม่เจอค่อยหาคำใกล้เคียง (fuzzySearch)
-        final direct = [
-          for (var i = 0; i < labels.length; i++)
-            if (query.isNotEmpty &&
-                labels[i].toLowerCase().contains(query.toLowerCase()))
-              i,
-        ];
-        final filtered = fuzzySearch(
-          List<int>.generate(labels.length, (i) => i),
-          query,
-          (i) => labels[i],
-        );
-        // ผลมาจากคำใกล้เคียง = query ไม่ว่างแต่ไม่มีตัวตรงเลย
-        final showingSimilar = query.isNotEmpty && direct.isEmpty;
-        return Dialog(
+  builder: (_) => _OptionPopupDialog(
+    title: title,
+    labels: labels,
+    selectedIndex: selectedIndex,
+    searchHint: searchHint,
+  ),
+);
+
+/// เนื้อ popup — StatefulWidget เพื่อให้ searchCtrl ถูก dispose
+/// (เดิมสร้างใน builder ตรงๆ รั่วทุกครั้งที่เปิด)
+class _OptionPopupDialog extends StatefulWidget {
+  const _OptionPopupDialog({
+    this.title,
+    required this.labels,
+    this.selectedIndex,
+    this.searchHint,
+  });
+
+  final String? title;
+  final List<String> labels;
+  final int? selectedIndex;
+  final String? searchHint;
+
+  @override
+  State<_OptionPopupDialog> createState() => _OptionPopupDialogState();
+}
+
+class _OptionPopupDialogState extends State<_OptionPopupDialog> {
+  var _query = '';
+  final _searchCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final labels = widget.labels;
+    final selectedIndex = widget.selectedIndex;
+    final searchHint = widget.searchHint;
+    final title = widget.title;
+    final query = _query;
+    final searchCtrl = _searchCtrl;
+    // ตรงก่อน — ไม่เจอค่อยหาคำใกล้เคียง (fuzzySearch)
+    final direct = [
+      for (var i = 0; i < labels.length; i++)
+        if (query.isNotEmpty && looseContains(labels[i], query)) i,
+    ];
+    final filtered = fuzzySearch(
+      List<int>.generate(labels.length, (i) => i),
+      query,
+      (i) => labels[i],
+    );
+    // ผลมาจากคำใกล้เคียง = query ไม่ว่างแต่ไม่มีตัวตรงเลย
+    final showingSimilar = query.isNotEmpty && direct.isEmpty;
+    return Dialog(
           backgroundColor: Colors.white,
           insetPadding: const EdgeInsets.symmetric(
             horizontal: 24,
@@ -77,17 +113,17 @@ Future<int?> showOptionPopup(
                       // ไม่ autofocus — เปิดมาเห็น list เต็มก่อน
                       // เหมือนช่องค้นหาในแผนที่
                       autofocus: false,
-                      onChanged: (q) => setDialogState(() => query = q),
+                      onChanged: (q) => setState(() => _query = q),
                       // กดค้นบนคีย์บอร์ด = ยืนยันค้น ปิดคีย์บอร์ด
                       textInputAction: TextInputAction.search,
-                      onSubmitted: (_) => FocusScope.of(ctx).unfocus(),
+                      onSubmitted: (_) => FocusScope.of(context).unfocus(),
                       decoration: InputDecoration(
                         hintText: searchHint,
                         hintStyle: const TextStyle(fontSize: 17),
                         // แตะแว่นขยาย = ยืนยันค้น/ปิดคีย์บอร์ด เหมือน
                         // ช่องค้นหาในแผนที่
                         prefixIcon: GestureDetector(
-                          onTap: () => FocusScope.of(ctx).unfocus(),
+                          onTap: () => FocusScope.of(context).unfocus(),
                           behavior: HitTestBehavior.opaque,
                           child: const Icon(
                             Iconsax.search_normal,
@@ -100,7 +136,7 @@ Future<int?> showOptionPopup(
                             : GestureDetector(
                                 onTap: () {
                                   searchCtrl.clear();
-                                  setDialogState(() => query = '');
+                                  setState(() => _query = '');
                                 },
                                 behavior: HitTestBehavior.opaque,
                                 child: const Icon(
@@ -141,7 +177,7 @@ Future<int?> showOptionPopup(
                       final selected = i == selectedIndex;
                       return InkWell(
                         borderRadius: BorderRadius.circular(12),
-                        onTap: () => Navigator.of(ctx).pop(i),
+                        onTap: () => Navigator.of(context).pop(i),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
@@ -192,7 +228,5 @@ Future<int?> showOptionPopup(
             ),
           ),
         );
-      },
-    );
-  },
-);
+  }
+}

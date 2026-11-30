@@ -3,8 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:provider/provider.dart';
 
+import 'package:brr/app_di.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
+import 'package:brr/features/map/models/saved_records.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
 
 /// หน้า "การแก้ไขที่ส่งไม่สำเร็จ" — รายการ PATCH ที่ server ปฏิเสธ
@@ -16,7 +19,7 @@ class FailedEditsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: FailedEditsViewModel.forContext,
+      create: createFailedEditsViewModel,
       child: const _Body(),
     );
   }
@@ -34,9 +37,9 @@ class _Body extends StatelessWidget {
   }
 
   /// ฟิลด์ที่แก้ในรายการนี้ — body เก็บ version ด้วยตัดออก
-  static String _fields(Map<String, dynamic> e) {
-    final body = e['body'];
-    if (body is! Map) return '—';
+  static String _fields(FailedEditRecord e) {
+    final body = e.body;
+    if (body == null) return '—';
     final names = body.keys.where((k) => k != 'version').join(', ');
     return names.isEmpty ? '—' : names;
   }
@@ -44,9 +47,8 @@ class _Body extends StatelessWidget {
   /// คัดลอกค่า + snackbar ยืนยัน
   static void _copy(BuildContext context, String text) {
     Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('คัดลอก $text แล้ว')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('คัดลอก $text แล้ว')));
   }
 
   /// แถวข้อมูล label : value — label ความกว้างคงที่ให้ตรงกัน
@@ -64,7 +66,7 @@ class _Body extends StatelessWidget {
             ),
           ),
           const Text(
-            ' :  ',
+            '  :  ',
             style: TextStyle(fontSize: 16, color: Colors.black87),
           ),
           Expanded(
@@ -83,29 +85,26 @@ class _Body extends StatelessWidget {
   }
 
   /// สาเหตุที่ server ปฏิเสธ ให้ผู้ใช้เข้าใจทันที
-  static String _reason(Map<String, dynamic> e) => switch (e['status']) {
+  static String _reason(FailedEditRecord e) => switch (e.status) {
     409 => 'ข้อมูลถูกแก้จากที่อื่นแล้ว (ขัดแย้งเวอร์ชัน)',
     404 || 410 => 'ไม่พบแปลงบนเซิร์ฟเวอร์ (อาจถูกลบ)',
     401 || 403 => 'ไม่มีสิทธิ์แก้ไขแปลงนี้',
     final s => 'เซิร์ฟเวอร์ตอบ $s',
   };
 
-  Future<void> _retry(BuildContext context, Map<String, dynamic> e) async {
+  Future<void> _retry(BuildContext context, FailedEditRecord e) async {
     final vm = context.read<FailedEditsViewModel>();
     final err = await vm.retry(e);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          err == null
-              ? 'ส่งใหม่แล้ว — ตรวจสอบผลอีกครั้ง'
-              : 'ส่งไม่สำเร็จ: $err',
-        ),
-      ),
+    await showResultDialog(
+      context,
+      success: err == null,
+      title: err == null ? 'ส่งใหม่แล้ว' : 'ส่งไม่สำเร็จ',
+      message: err ?? 'ตรวจสอบผลอีกครั้ง',
     );
   }
 
-  Future<void> _discard(BuildContext context, Map<String, dynamic> e) async {
+  Future<void> _discard(BuildContext context, FailedEditRecord e) async {
     final vm = context.read<FailedEditsViewModel>();
     final ok = await showDialog<bool>(
       context: context,
@@ -113,22 +112,33 @@ class _Body extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text(
           'ลบรายการนี้?',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
         ),
-        content: const Text(
-          'ค่าที่แก้ไว้จะถูกลบออกจากเครื่องถาวร ไม่สามารถกู้คืนได้',
-          style: TextStyle(fontSize: 17),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              ' ค่าที่แก้ไว้จะถูกลบออกจากเครื่องถาวร',
+              style: TextStyle(fontSize: 19, height: 1.5),
+            ),
+            SizedBox(height: 12),
+            Text(
+              ' ไม่สามารถกู้คืนได้',
+              style: TextStyle(fontSize: 19, height: 1.5),
+            ),
+          ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('ยกเลิก', style: TextStyle(fontSize: 17)),
+            child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text(
               'ลบ',
-              style: TextStyle(fontSize: 17, color: Colors.red),
+              style: TextStyle(fontSize: 18, color: Colors.red),
             ),
           ),
         ],
@@ -145,22 +155,22 @@ class _Body extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text(
           'ล้างรายการทั้งหมด?',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
         ),
         content: const Text(
           'ค่าที่แก้ไว้ทุกรายการจะถูกลบออกจากเครื่องถาวร',
-          style: TextStyle(fontSize: 17),
+          style: TextStyle(fontSize: 19, height: 1.5),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('ยกเลิก', style: TextStyle(fontSize: 17)),
+            child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text(
               'ล้างทั้งหมด',
-              style: TextStyle(fontSize: 17, color: Colors.red),
+              style: TextStyle(fontSize: 18, color: Colors.red),
             ),
           ),
         ],
@@ -266,7 +276,7 @@ class _Body extends StatelessWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'แปลง ${e['plotName'] ?? e['plotId']}',
+                              'แปลง ${e.plotName ?? e.plotId}',
                               style: const TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold,
@@ -275,7 +285,7 @@ class _Body extends StatelessWidget {
                             ),
                           ),
                           // status code ที่ server ตอบ — ป้ายแดงเล็ก
-                          if (e['status'] != null)
+                          if (e.status != null)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
@@ -286,7 +296,7 @@ class _Body extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                '${e['status']}',
+                                '${e.status}',
                                 style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.bold,
@@ -298,13 +308,13 @@ class _Body extends StatelessWidget {
                       ),
                       // เลขแปลงใต้ชื่อ + ปุ่มคัดลอก — ตอนรายงานปัญหา
                       // ให้ support เอาเลขไปหาแปลงได้เลย
-                      if (e['plotNo'] != null)
+                      if (e.plotNo != null)
                         Padding(
                           padding: const EdgeInsets.only(left: 30, top: 2),
                           child: Row(
                             children: [
                               Text(
-                                'เลขแปลง ${e['plotNo']}',
+                                'เลขแปลง ${e.plotNo}',
                                 style: const TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w600,
@@ -314,7 +324,7 @@ class _Body extends StatelessWidget {
                               const SizedBox(width: 4),
                               InkWell(
                                 borderRadius: BorderRadius.circular(20),
-                                onTap: () => _copy(context, '${e['plotNo']}'),
+                                onTap: () => _copy(context, '${e.plotNo}'),
                                 child: const Padding(
                                   padding: EdgeInsets.all(8),
                                   child: Icon(
@@ -331,15 +341,15 @@ class _Body extends StatelessWidget {
                       _infoRow('เหตุผล', _reason(e), color: Colors.red),
                       // ข้อความ error จริงจาก server — แสดงเมื่อมี
                       // (entry เก่าก่อน feature นี้จะไม่มี detail)
-                      if (e['detail'] != null)
+                      if (e.detail != null)
                         _infoRow(
                           'รายละเอียด',
-                          '${e['detail']}',
+                          e.detail!,
                           color: Colors.red.shade700,
                         ),
                       _infoRow('ฟิลด์ที่แก้', _fields(e)),
-                      _infoRow('บันทึกคิว', _fmt('${e['queuedAt']}')),
-                      _infoRow('ปฏิเสธ', _fmt('${e['failedAt']}')),
+                      _infoRow('บันทึกคิว', _fmt(e.queuedAt)),
+                      _infoRow('ปฏิเสธ', _fmt(e.failedAt)),
                       const SizedBox(height: 10),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.end,

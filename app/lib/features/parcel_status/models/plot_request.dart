@@ -74,14 +74,11 @@ class PlotRequestEntry {
       if (raw is String && raw.isNotEmpty) rows.add((label, raw));
     }
 
-    add(
-      switch (kind) {
-        'status' => 'สถานะที่ขอ',
-        'edit' => 'สิ่งที่ขอแก้ไข',
-        _ => 'รายละเอียด',
-      },
-      payload['value'],
-    );
+    add(switch (kind) {
+      'status' => 'สถานะที่ขอ',
+      'edit' => 'สิ่งที่ขอแก้ไข',
+      _ => 'รายละเอียด',
+    }, payload['value']);
     add('เหตุผลประกอบ', payload['reason']);
     add('อ้อยหลักใหม่', payload['canePlantMode']);
     add('อ้อยปลูกใหม่', payload['caneTypeNew']);

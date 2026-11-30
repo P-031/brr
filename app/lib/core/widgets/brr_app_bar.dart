@@ -13,6 +13,8 @@ PreferredSizeWidget brrAppBar(
   Widget? subtitle,
 }) => AppBar(
   backgroundColor: AppColors.green,
+  // แถบสูงกว่า default (56) — กดง่ายขึ้นบนจอเล็ก
+  toolbarHeight: 80,
   // รูปไร่อ้อยเต็มแถบ — เบลอเบา + ทับดำบาง ให้หัวข้อขาวอ่าน
   // ง่ายแต่ยังเห็นลายใบอ้อย (Pexels free photo)
   flexibleSpace: const _AppBarBackdrop(child: SizedBox.expand()),

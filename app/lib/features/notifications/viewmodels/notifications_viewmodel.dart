@@ -1,9 +1,6 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
-import 'package:provider/provider.dart';
 
 import 'package:brr/core/services/api_client.dart';
-import 'package:brr/core/utils/thai_date.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
 import 'package:brr/features/notifications/data/notification_store.dart';
@@ -22,18 +19,12 @@ class NotificationsViewModel extends ChangeNotifier {
   NotificationsViewModel.forApi(ApiClient? api)
     : this(api == null ? null : ParcelService(api), api: api);
 
-  /// หยิบ ApiClient จาก Provider ที่ root (pattern เดียวกับ
-  /// ParcelStatusViewModel.forContext)
-  factory NotificationsViewModel.forContext(BuildContext context) =>
-      NotificationsViewModel.forApi(context.read<ApiClient>());
-
   final ParcelService? _service;
   final ApiClient? _api;
 
   /// รีเฟรชจำนวนงานค้างเข้า badge — VM ส่ง api ให้ชั้น VM
   /// ของ map แทนที่จะให้ view ยิง static ด้วย context เอง
-  Future<int> refreshFailedCount() =>
-      FailedEditsViewModel.failedCountFor(_api);
+  Future<int> refreshFailedCount() => FailedEditsViewModel.failedCountFor(_api);
 
   /// badge จำนวนยังไม่อ่าน — home listen ตัวนี้ (ชั้น data
   /// ซ่อนหลัง VM ตาม MVVM; static เพราะ home ไม่ได้ถือ VM)
@@ -92,7 +83,7 @@ class NotificationsViewModel extends ChangeNotifier {
           .fetchNotifications();
       _items
         ..clear()
-        ..addAll(raw.map(_parse));
+        ..addAll(raw.map(NotificationItem.fromJson));
       _loading = false;
       _error = null;
       _syncBadge(serverUnread);
@@ -106,18 +97,6 @@ class NotificationsViewModel extends ChangeNotifier {
       _error = '$e'.replaceFirst('Exception: ', '');
       _safeNotify();
     }
-  }
-
-  NotificationItem _parse(Map<String, dynamic> j) => NotificationItem(
-    title: '${j['title'] ?? ''}',
-    body: '${j['body'] ?? ''}',
-    time: _fmtTime(j['createdAt']),
-    unread: j['read'] != true,
-  );
-
-  String _fmtTime(Object? iso) {
-    final d = DateTime.tryParse('$iso')?.toLocal();
-    return d == null ? '' : formatThaiDateTime(d);
   }
 
   /// อัปเดต badge กลาง — VM เป็นเจ้าของการเขียน store (global)
