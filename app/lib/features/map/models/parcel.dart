@@ -2,6 +2,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:maps_toolkit/maps_toolkit.dart' as mt;
 
 import 'package:brr/features/map/models/geo_outline.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
 
 /// A land parcel fetched from the backend — boundary coordinates plus
 /// a display name. Area is computed locally with the shoelace formula.
@@ -27,8 +28,9 @@ class Parcel {
   final String? productionYear;
 
   /// ข้อมูลประกอบแปลงจาก backend (`meta` object ใน payload) —
-  /// productionYear/officerName/caneType/village/… ใช้โชว์ตอนแตะแปลง
-  final Map<String, dynamic>? meta;
+  /// productionYear/officerName/caneType/village/… ใช้โชว์ตอนแตะแปลง;
+  /// typed accessor — view อ่าน `meta.caneType` แทน index ดิบ
+  final ParcelMeta? meta;
 
   /// Approval status — backend supplies it later; until then items
   /// land in the 'รออนุมัติ' tab.
@@ -79,7 +81,7 @@ class Parcel {
       }(),
       points: points,
       isDraft: json['isDraft'] == true,
-      meta: meta,
+      meta: meta == null ? null : ParcelMeta(meta),
       savedAt: DateTime.tryParse('${json['savedAt'] ?? ''}'),
       centerOverride:
           center == null ||
@@ -102,7 +104,7 @@ class Parcel {
     'status': status,
     'productionYear': productionYear,
     'isDraft': isDraft,
-    'meta': ?meta,
+    'meta': ?meta?.raw,
     'savedAt': ?savedAt?.toIso8601String(),
     'points': [
       for (final p in points)
@@ -134,9 +136,12 @@ class Parcel {
   /// should be the authoritative value (full-ellipsoid precision).
   double get areaSquareMeters {
     if (points.length < 3) return 0;
-    return mt.SphericalUtil.computeArea([
+    // computeArea คืน NaN ได้แม้ input finite (จุดซ้ำติด/ตรงข้ามโลก)
+    // — NaN หลุดไปถึง formatThaiArea → .round() throw จอแดง
+    final a = mt.SphericalUtil.computeArea([
       for (final p in points) mt.LatLng(p.latitude, p.longitude),
     ]).toDouble();
+    return a.isFinite ? a : 0;
   }
 
   /// Thai land unit: 1 rai = 1600 m².
@@ -147,6 +152,7 @@ class Parcel {
   static String formatThaiArea(double sqm) {
     // ปัดตร.วารวมก่อนแล้วค่อยแยกหน่วย — กันเคสขอบช่วง เช่น 99.6 ตร.วา
     // เดิมแสดง "0 งาน 100 ตร.วา" (ไม่ carry ขึ้นงาน)
+    if (!sqm.isFinite || sqm < 0) sqm = 0;
     final sqWa = (sqm / 4).round(); // 1 ตร.วา = 4 ตร.ม.
     final rai = sqWa ~/ 400;
     final ngan = (sqWa % 400) ~/ 100;
@@ -161,6 +167,13 @@ class Parcel {
   /// ราคาถูกมาก (~points ละ 4 op) แม้มี false positive เล็กน้อย
   bool intersectsBox(double west, double south, double east, double north) {
     if (points.isEmpty) return false;
+    // bbox คำนวณครั้งเดียวต่อ instance — points ไม่ mutate หลัง
+    // สร้าง; เดิมวนทุกจุดทุก pan → หมื่นแปลง × จุดต่อ camera idle
+    final bb = _bboxCache[this] ??= _computeBBox();
+    return bb.w <= east && bb.e >= west && bb.s <= north && bb.n >= south;
+  }
+
+  ({double w, double s, double e, double n}) _computeBBox() {
     var w = double.infinity, s = double.infinity;
     var e = -double.infinity, n = -double.infinity;
     for (final p in points) {
@@ -169,9 +182,34 @@ class Parcel {
       if (p.latitude < s) s = p.latitude;
       if (p.latitude > n) n = p.latitude;
     }
-    return w <= east && e >= west && s <= north && n >= south;
+    return (w: w, s: s, e: e, n: n);
+  }
+
+  /// จุดอยู่ใน polygon ไหม — ray casting มาตรฐาน; ใช้ค้นหาแปลง
+  /// จากพิกัดที่พิมพ์/วางในช่องค้นหา
+  bool containsPoint(LatLng p) {
+    if (points.length < 3) return false;
+    var inside = false;
+    var j = points.length - 1;
+    for (var i = 0; i < points.length; j = i++) {
+      final a = points[i], b = points[j];
+      if ((a.latitude > p.latitude) != (b.latitude > p.latitude) &&
+          p.longitude <
+              (b.longitude - a.longitude) *
+                      (p.latitude - a.latitude) /
+                      (b.latitude - a.latitude) +
+                  a.longitude) {
+        inside = !inside;
+      }
+    }
+    return inside;
   }
 }
+
+/// bbox ต่อ Parcel instance — อยู่นอก class เพราะ constructor เป็น
+/// const ใส่ mutable field ไม่ได้; Expando ผูกกับ identity และไม่
+/// กัน GC (แปลงโดนทิ้ง bbox หายตาม ไม่รั่ว)
+final _bboxCache = Expando<({double w, double s, double e, double n})>();
 
 /// A farmer account an officer can pick as the plot owner —
 /// `{id, displayName}` pair from `/accounts/farmers`.
@@ -202,6 +240,7 @@ class FormOptions {
   const FormOptions({
     this.zones = const [],
     this.provinces = const [],
+    this.productionYears = const [],
     this.locations = const {},
     this.projects = const [],
     this.caneGroups = const [],
@@ -253,6 +292,7 @@ class FormOptions {
     return FormOptions(
       zones: names('zones'),
       provinces: names('provinces'),
+      productionYears: names('productionYears'),
       locations: _parseLocations(j['locations']),
       projects: names('projects'),
       caneGroups: names('caneGroups'),
@@ -356,6 +396,7 @@ class FormOptions {
 
   final List<String> zones;
   final List<String> provinces;
+  final List<String> productionYears;
   final Map<String, Map<String, Map<String, List<String>>>> locations;
   final List<String> projects;
   final List<String> caneGroups;

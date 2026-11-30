@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
@@ -6,6 +6,7 @@ import 'package:iconsax/iconsax.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/features/auth/models/user_profile.dart';
+import 'package:brr/features/map/models/activity_draft.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 import 'package:brr/features/map/views/activity_view_view.dart';
 
@@ -22,7 +23,7 @@ class ActivityHistoryView extends StatefulWidget {
 }
 
 class _ActivityHistoryViewState extends State<ActivityHistoryView> {
-  late Future<List<Map<String, dynamic>>> _items = widget.vm.activityDrafts();
+  late Future<List<ActivityDraft>> _items = widget.vm.activityDrafts();
   bool _newestFirst = true;
 
   void _reload() => setState(() {
@@ -44,17 +45,17 @@ class _ActivityHistoryViewState extends State<ActivityHistoryView> {
   };
 
   /// chip สถานะตาม ref — ค้างกรอก / รอดำเนินการอ้อยพันธุ์ / ครบ
-  (String, Color) _status(Map<String, dynamic> a) {
-    if (a['detailPending'] == true) {
+  (String, Color) _status(ActivityDraft a) {
+    if (a.detailPending) {
       return ('รอกรอกรายละเอียด', const Color(0xFFE65100));
     }
-    if (a['seedCane'] == true) {
+    if (a.seedCane) {
       return ('รอดำเนินการอ้อยพันธุ์', const Color(0xFFE65100));
     }
     return ('บันทึกเรียบร้อย', AppColors.green);
   }
 
-  Future<void> _openItem(Map<String, dynamic> a) async {
+  Future<void> _openItem(ActivityDraft a) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => ActivityViewView(vm: widget.vm, activity: a),
@@ -64,9 +65,8 @@ class _ActivityHistoryViewState extends State<ActivityHistoryView> {
     _reload();
   }
 
-  Widget _thumb(Map<String, dynamic> a) {
-    final rawPhotos = a['photos'];
-    final photos = rawPhotos is List ? rawPhotos : const [];
+  Widget _thumb(ActivityDraft a) {
+    final photos = a.photos;
     if (photos.isEmpty) {
       return Container(
         width: 96,
@@ -80,8 +80,8 @@ class _ActivityHistoryViewState extends State<ActivityHistoryView> {
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
-      child: Image.file(
-        File('${photos.first}'),
+      child: appFileImage(
+        photos.first,
         width: 96,
         height: 96,
         cacheWidth: 192,
@@ -100,10 +100,10 @@ class _ActivityHistoryViewState extends State<ActivityHistoryView> {
     );
   }
 
-  Widget _card(Map<String, dynamic> a) {
+  Widget _card(ActivityDraft a) {
     final (label, color) = _status(a);
-    final recordedBy = '${a['recordedBy'] ?? ''}';
-    final role = _roleLabel('${a['recordedByRole'] ?? ''}');
+    final recordedBy = a.recordedBy ?? '';
+    final role = _roleLabel(a.recordedByRole);
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () => _openItem(a),
@@ -133,7 +133,7 @@ class _ActivityHistoryViewState extends State<ActivityHistoryView> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'บันทึกเมื่อ: ${_fmtThaiTime('${a['createdAt']}')}',
+                        'บันทึกเมื่อ: ${_fmtThaiTime(a.createdAt)}',
                         style: const TextStyle(
                           fontSize: 14,
                           color: Colors.black54,
@@ -197,7 +197,7 @@ class _ActivityHistoryViewState extends State<ActivityHistoryView> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFFF4F4F4),
     appBar: brrAppBar('ประวัติบันทึกกิจกรรม'),
-    body: FutureBuilder<List<Map<String, dynamic>>>(
+    body: FutureBuilder<List<ActivityDraft>>(
       future: _items,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {

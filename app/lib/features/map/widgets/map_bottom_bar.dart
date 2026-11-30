@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/map/models/measurement_result.dart';
 import 'package:brr/features/map/viewmodels/map_viewmodel.dart';
 import 'package:brr/features/map/views/measurement_save_view.dart';
@@ -44,7 +45,7 @@ class _WalkStatus extends StatelessWidget {
             border: Border.all(color: color),
           ),
           child: Text(
-            acc == null ? 'GPS รอสัญญาณ' : 'GPS ±${acc.toStringAsFixed(0)} ม.',
+            acc == null ? 'GPS รอสัญญาณ'  : 'GPS ±${acc.toStringAsFixed(0)} ม.',
             style: TextStyle(
               color: color,
               fontSize: 13,
@@ -379,7 +380,7 @@ class _MapBottomBarState extends State<MapBottomBar>
                             ),
                             label: Text(
                               widget.vm.walking
-                                  ? (widget.vm.walkPaused ? 'เดินต่อ' : 'พัก')
+                                  ? (widget.vm.walkPaused ? 'เดินต่อ'  : 'พัก')
                                   : 'เริ่มใหม่',
                               style: const TextStyle(
                                 fontSize: 16,
@@ -511,17 +512,17 @@ class _MapBottomBarState extends State<MapBottomBar>
           insetPadding: const EdgeInsets.symmetric(horizontal: 20),
           title: const Text(
             'ยกเลิกการวัด?',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           content: Text(
-            'จุดที่ปักไว้ ${vm.draft.length} จุดจะถูกลบทั้งหมด',
-            style: const TextStyle(fontSize: 16),
+            ' จุดที่ปักไว้ ${vm.draft.length} จุดจะถูกลบทั้งหมด',
+            style: const TextStyle(fontSize: 19, height: 1.5),
           ),
           actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('วัดต่อ', style: TextStyle(fontSize: 16)),
+              child: const Text('วัดต่อ', style: TextStyle(fontSize: 18)),
             ),
             FilledButton(
               style: FilledButton.styleFrom(
@@ -531,7 +532,7 @@ class _MapBottomBarState extends State<MapBottomBar>
                 ),
               ),
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('ยกเลิกการวัด', style: TextStyle(fontSize: 16)),
+              child: const Text('ยกเลิกการวัด', style: TextStyle(fontSize: 18)),
             ),
           ],
         ),
@@ -555,9 +556,9 @@ class _MapBottomBarState extends State<MapBottomBar>
 
   Future<void> _finish(BuildContext context) async {
     if (widget.vm.draft.length < 3) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('ต้องปักอย่างน้อย 3 จุด')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ต้องปักอย่างน้อย 3 จุด')),
+      );
       return;
     }
     widget.onFormOpen?.call(true);
@@ -602,12 +603,11 @@ class _MapBottomBarState extends State<MapBottomBar>
       draft: result.draft,
     );
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          err ?? (result.draft ? 'บันทึกฉบับร่างแล้ว' : 'บันทึกแปลงสำเร็จ'),
-        ),
-      ),
+    await showActionResult(
+      context,
+      err: err,
+      okMsg: result.draft ? 'บันทึกฉบับร่างแล้ว'  : 'บันทึกแปลงสำเร็จ',
+      failTitle: 'บันทึกไม่สำเร็จ',
     );
   }
 }

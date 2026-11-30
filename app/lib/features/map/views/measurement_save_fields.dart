@@ -195,8 +195,6 @@ extension _MeasurementSaveFields on _MeasurementSaveState {
     );
   }
 
-
-
   /// master data — fetch ครั้งเดียวต่อหน้า แชร์ให้ทุก dropdown
   /// (เดิมทุกครั้งที่แตะ picker ยิง /meta/options ใหม่ทั้ง request);
   /// ล้มเหลวเคลียร์ cache ให้แตะ retry ได้ ไม่ค้างเป็น error ตลอดหน้า
@@ -296,7 +294,6 @@ extension _MeasurementSaveFields on _MeasurementSaveState {
       ],
     ),
   );
-
 
   /// decoration ของช่องพิมพ์ในการ์ด — กรอบเดียวกับ _innerBox
   // hint บอกชื่อช่องเสมอ — เดิมทุกช่อง "กรอกข้อมูล" เหมือนกัน

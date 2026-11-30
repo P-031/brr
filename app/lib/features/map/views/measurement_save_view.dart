@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +13,7 @@ import 'package:brr/core/utils/fuzzy_search.dart';
 import 'package:brr/core/widgets/digit_formatter.dart';
 import 'package:brr/core/widgets/discard_guard.dart';
 import 'package:brr/core/widgets/image_source_sheet.dart';
+import 'package:brr/features/map/widgets/add_photo_button.dart';
 
 part 'measurement_save_fields.dart';
 part 'measurement_save_dialogs.dart';
@@ -64,7 +65,7 @@ class MeasurementSaveView extends StatefulWidget {
 class _MeasurementSaveState extends State<MeasurementSaveView> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
-  final _yearCtrl = TextEditingController();
+  String? _year;
   final _rootCtrl = TextEditingController();
   final _seqCtrl = TextEditingController();
   final _lossCtrl = TextEditingController();
@@ -108,14 +109,11 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
     // prefill จากร่างที่บันทึกไว้ — meta เก็บ payload ฟอร์มครบ
     final p = widget.initial;
     if (p != null) {
-      String s(String k) => '${p.meta?[k] ?? ''}';
-      String? e(String k) {
-        final v = s(k);
-        return v.isEmpty ? null : v;
-      }
+      String s(String k) => p.meta?.str(k) ?? '';
+      String? e(String k) => p.meta?.str(k);
 
       _nameCtrl.text = p.name.replaceAll(RegExp(r'\s*#\d+\s*$'), '');
-      _yearCtrl.text = p.productionYear ?? s('productionYear');
+      _year = _normYear(p.productionYear ?? e('productionYear'));
       _rootCtrl.text = s('rootNo');
       _seqCtrl.text = s('sequenceNo');
       _lossCtrl.text = s('lossRai');
@@ -139,9 +137,7 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
       final loss = s('hasLoss');
       if (loss.isNotEmpty) _losses.addAll(loss.split(', '));
       // รูปที่ถ่ายไว้ตอนบันทึกร่าง — prefill กลับกันรูปหายตอนแก้ไข
-      // (meta['photos'] อาจไม่ใช่ List เสมอ — เช็กชนิดก่อนเสมอ)
-      final metaPhotos = p.meta?['photos'];
-      for (final path in metaPhotos is List ? metaPhotos : const []) {
+      for (final path in p.meta?.photos ?? const []) {
         if (_photos.length >= 3) break;
         _photos.add(XFile('$path'));
       }
@@ -156,7 +152,6 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
   String _formSig() => [
     for (final c in [
       _nameCtrl,
-      _yearCtrl,
       _rootCtrl,
       _seqCtrl,
       _lossCtrl,
@@ -164,6 +159,7 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
       _noteCtrl,
     ])
       c.text,
+    '$_year',
     '$_project',
     '$_zone',
     '$_province',
@@ -189,7 +185,6 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
   @override
   void dispose() {
     _nameCtrl.dispose();
-    _yearCtrl.dispose();
     _rootCtrl.dispose();
     _seqCtrl.dispose();
     _lossCtrl.dispose();
@@ -202,6 +197,7 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
   /// TextFormField เลยเช็กช่องเลือกเองแล้วขึ้นกรอบแดงผ่าน
   /// `_showErrors` (ทุกช่องบังคับ ยกเว้นข้อเสนอแนะ)
   List<String> get _missing => [
+    if (_year == null) 'ปีการผลิต',
     if (_officer == null) 'นักส่งเสริมผู้ดูแล',
     if (_project == null) 'โครงการส่งเสริม',
     if (widget.isOfficer && _farmerId == null) 'ชาวไร่',
@@ -235,7 +231,7 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
         return;
       }
     }
-    final yearText = _yearCtrl.text.trim();
+    final yearText = _normYear(_year) ?? '';
     var name = _nameCtrl.text.trim();
     // ร่างที่ยังไม่ตั้งชื่อ — ตั้งให้อัตโนมัติจากเวลาบันทึก
     // ไม่งั้นการ์ดในหน้าฉบับร่างจะว่างเปล่าจำไม่ได้
@@ -276,6 +272,31 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
         draft: draft,
       ),
     );
+  }
+
+  /// ร่างเก่าเซฟปีเป็นเลขล้วน ("2568") — normalize เป็น "2568/69"
+  /// ให้ตรง format backend; ค่าอื่นผ่านตรงๆ
+  String? _normYear(String? v) {
+    final t = v?.trim();
+    if (t == null || t.isEmpty) return null;
+    if (RegExp(r'^\d{4}$').hasMatch(t)) {
+      final y = int.tryParse(t);
+      if (y != null) {
+        return '$y/${((y + 1) % 100).toString().padLeft(2, '0')}';
+      }
+    }
+    return t;
+  }
+
+  /// ปีการผลิตสำรองเมื่อ backend ไม่มี productionYears ส่งมา
+  /// (server เก่า/เน็ตหลุดครั้งแรก) — สร้างจาก พ.ศ.ปัจจุบันแบบ
+  /// "2569/70" ช่วงย้อน-ปัจจุบัน-ล่วงหน้า ให้กรอกฟอร์มต่อได้
+  List<String> _fallbackYears() {
+    final by = DateTime.now().year + 543;
+    return [
+      for (var y = by - 1; y <= by + 2; y++)
+        '$y/${((y + 1) % 100).toString().padLeft(2, '0')}',
+    ];
   }
 
   /// เป้าหมายผลผลิตรวม = ตัน/ไร่ × พื้นที่(ไร่).
@@ -367,13 +388,18 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
                 const SizedBox(height: 24),
                 _tf(_nameCtrl, 'ชื่อแปลง', Iconsax.edit, required: true),
                 const SizedBox(height: 16),
-                _tf(
-                  _yearCtrl,
+                _picker(
                   'ปีการผลิต',
                   Icons.calendar_today,
-                  required: true,
-                  keyboard: TextInputType.number,
-                  formatters: const [DigitFormatter()],
+                  () => _items(
+                    _pick(
+                      (o) => o.productionYears.isNotEmpty
+                          ? o.productionYears
+                          : _fallbackYears(),
+                    ),
+                  ),
+                  _year,
+                  (v) => setState(() => _year = v),
                 ),
                 const SizedBox(height: 16),
                 _picker(
@@ -663,8 +689,8 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
                                 children: [
                                   ClipRRect(
                                     borderRadius: BorderRadius.circular(10),
-                                    child: Image.file(
-                                      File(_photos[i].path),
+                                    child: appFileImage(
+                                      _photos[i].path,
                                       width: 88,
                                       height: 88,
                                       cacheWidth: 176,
@@ -688,9 +714,9 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
                                         radius: 11,
                                         backgroundColor: Colors.white,
                                         child: Icon(
-                                          Iconsax.close_circle,
+                                          Icons.close,
                                           size: 16,
-                                          color: Colors.black87,
+                                          color: Colors.red,
                                         ),
                                       ),
                                     ),
@@ -700,24 +726,11 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
                             ),
                           ),
                         if (_photos.isNotEmpty) const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 46,
-                          child: OutlinedButton.icon(
-                            onPressed: _photos.length < 3 ? _pickPhoto : null,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFF1B5E20),
-                              side: const BorderSide(color: Color(0xFF1B5E20)),
-                            ),
-                            icon: const Icon(Iconsax.camera, size: 24),
-                            label: const Text(
-                              'เพิ่มรูปภาพ',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
+                        AddPhotoButton(
+                          onTap: _pickPhoto,
+                          enabled: _photos.length < 3,
+                          borderColor: const Color(0xFF1B5E20),
+                          color: const Color(0xFF1B5E20),
                         ),
                       ],
                     ),
@@ -726,10 +739,9 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
                 const SizedBox(height: 32),
                 SizedBox(
                   height: 52,
-                  child: FilledButton.icon(
+                  child: FilledButton(
                     onPressed: () => _save(),
-                    icon: const Icon(Icons.cloud_upload_outlined),
-                    label: const Text(
+                    child: const Text(
                       'ส่งข้อมูลขึ้นระบบ (ออนไลน์)',
                       style: TextStyle(
                         fontSize: 16,
@@ -741,10 +753,9 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
                 const SizedBox(height: 12),
                 SizedBox(
                   height: 52,
-                  child: OutlinedButton.icon(
+                  child: OutlinedButton(
                     onPressed: () => _save(draft: true),
-                    icon: const Icon(Iconsax.save_2),
-                    label: const Text(
+                    child: const Text(
                       'บันทึกข้อมูลลงเครื่อง (ฉบับร่าง)',
                       style: TextStyle(fontSize: 16),
                     ),

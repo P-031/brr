@@ -3,8 +3,10 @@ import 'package:iconsax/iconsax.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/option_popup.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/core/widgets/sheet_close_button.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/saved_records.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 
 const _lightGreen = Color(0xFFEAF4EA);
@@ -71,7 +73,7 @@ class _PlotProjectSheetState extends State<_PlotProjectSheet> {
   /// (จับคู่กลับเป็นดัชนีตามชื่อ) — โหลดพังก็โชว์สถานะว่างแทนค้าง
   Future<void> _load() async {
     FormOptions? opts;
-    Map<String, dynamic>? saved;
+    PlotProjectRecord? saved;
     try {
       opts = await widget.vm.loadOptions();
     } catch (_) {}
@@ -84,21 +86,12 @@ class _PlotProjectSheetState extends State<_PlotProjectSheet> {
       _items = opts?.projectCriteria ?? const [];
       _loaded = true;
       if (saved != null) {
-        final savedItems = saved['items'];
-        final names = {
-          if (savedItems is List)
-            for (final s in savedItems) '$s',
-        };
+        final names = saved.items.toSet();
         for (var i = 0; i < _items.length; i++) {
           if (names.contains(_items[i].name)) _selected.add(i);
         }
         // ตัวเลือกย่อยที่เคยบันทึก — {ชื่อเกณฑ์: ชนิด}
-        final savedChoices = saved['choices'];
-        if (savedChoices is Map) {
-          for (final e in savedChoices.entries) {
-            _choices['${e.key}'] = '${e.value}';
-          }
-        }
+        _choices.addAll(saved.choices);
       }
     });
   }
@@ -131,8 +124,11 @@ class _PlotProjectSheetState extends State<_PlotProjectSheet> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+        await showResultDialog(
+          context,
+          success: false,
+          title: 'บันทึกไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
         );
       }
     } finally {
@@ -284,7 +280,7 @@ class _PlotProjectSheetState extends State<_PlotProjectSheet> {
     final p = widget.vm.parcel;
     final missing = _missingRequired;
     // ประเภทอ้อยของแปลงสำหรับหัวข้อเงื่อนไข — ไม่มีใน meta ใช้คำกลาง
-    final caneType = '${p.meta?['caneType'] ?? ''}';
+    final caneType = p.meta?.caneType ?? '';
     final condLabel = caneType.isEmpty ? 'แปลงนี้' : 'แปลง$caneType';
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),

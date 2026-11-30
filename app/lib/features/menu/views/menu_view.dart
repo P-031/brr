@@ -1,18 +1,18 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:provider/provider.dart';
 
+import 'package:brr/app_di.dart';
 import 'package:brr/core/config/app_info.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
 import 'package:brr/features/menu/viewmodels/menu_viewmodel.dart';
 import 'package:brr/features/map/views/failed_edits_view.dart';
-import 'package:brr/features/menu/views/change_password_view.dart';
-import 'package:brr/features/parcel_status/views/request_approval_view.dart';
 import 'package:brr/features/menu/views/edit_profile_view.dart';
+import 'package:brr/features/parcel_status/views/request_approval_view.dart';
 import 'package:brr/features/settings/views/settings_view.dart';
 
 /// เมนู — profile header, settings list, and the only place with a
@@ -23,7 +23,7 @@ class MenuView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: MenuViewModel.forContext,
+      create: createMenuViewModel,
       child: const _MenuBody(),
     );
   }
@@ -50,7 +50,10 @@ class _MenuBody extends StatelessWidget {
                     radius: 32,
                     backgroundColor: Colors.white,
                     backgroundImage: user?.photoPath != null
-                        ? FileImage(File(user!.photoPath!))
+                        ? ResizeImage(
+                            appImageProvider(user!.photoPath!),
+                            width: 320,
+                          )
                         : null,
                     onBackgroundImageError: user?.photoPath != null
                         ? (_, _) {}
@@ -105,9 +108,11 @@ class _MenuBody extends StatelessWidget {
             child: Card(
               child: Column(
                 children: [
+                  // คิวแก้ไขค้างส่ง — เฉพาะ officer (farmer
+                  // ไม่มี flow บันทึกแปลงให้ค้าง) ไว้บนสุดของการ์ด
+                  if (vm.isOfficer) const _FailedEditsTile(),
                   // หน้าตัดสินคำขอ — เฉพาะ officer (backend กัน
-                  // 403 อีกชั้นถ้า farmer ยิงตรง) ไว้บนสุดเพราะ
-                  // คืองานที่ต้องทำบ่อยสุด
+                  // 403 อีกชั้นถ้า farmer ยิงตรง)
                   if (vm.isOfficer)
                     _item(
                       context,
@@ -141,9 +146,11 @@ class _MenuBody extends StatelessWidget {
                     context,
                     Iconsax.lock,
                     'เปลี่ยนรหัสผ่าน',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const ChangePasswordView(),
+                    // backend ยังไม่มี PUT /me/password — กดแล้ว
+                    // เจอ 404 หน้าตาเหมือนแอปพัง แจ้งตรงๆ ไว้ก่อน
+                    onTap: () => ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('ระบบเปลี่ยนรหัสผ่านยังไม่เปิดใช้'),
                       ),
                     ),
                   ),
@@ -157,7 +164,6 @@ class _MenuBody extends StatelessWidget {
                       height: 32,
                     ),
                   ),
-                  const _FailedEditsTile(),
                 ],
               ),
             ),
@@ -328,7 +334,7 @@ Future<bool?> _confirmSignOut(BuildContext context) => showDialog<bool>(
           Expanded(
             child: FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: Colors.red,
+                backgroundColor: Colors.red.shade700,
                 padding: const EdgeInsets.symmetric(vertical: 16),
               ),
               onPressed: () => Navigator.of(ctx).pop(true),

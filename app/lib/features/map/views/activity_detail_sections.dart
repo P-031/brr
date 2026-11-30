@@ -6,7 +6,7 @@ part of 'activity_detail_view.dart';
 /// ได้เหมือนเดิมทุกอย่าง (part ไฟล์เดียวกัน library เดียวกัน)
 extension _ActivityDetailSections on _ActivityDetailViewState {
   /// การ์ดสรุปแปลง — ชุดเดียวกับหน้าถ่ายรูป
-  Widget _summaryCard(Map meta, double rai) {
+  Widget _summaryCard(ParcelMeta meta, double rai) {
     final p = widget.vm.parcel;
     return Container(
       width: double.infinity,
@@ -18,10 +18,7 @@ extension _ActivityDetailSections on _ActivityDetailViewState {
       ),
       child: Column(
         children: [
-          _line(
-            'ปีการผลิต',
-            '${meta['productionYear'] ?? p.productionYear ?? ''}',
-          ),
+          _line('ปีการผลิต', meta.productionYear ?? p.productionYear ?? ''),
           _line('หมายเลขแปลง', p.plotCode),
           _line('พื้นที่(ไร่)', rai.toStringAsFixed(2)),
         ],
@@ -29,7 +26,8 @@ extension _ActivityDetailSections on _ActivityDetailViewState {
     );
   }
 
-  /// การ์ดวันที่ปลูก — พิมพ์เองหรือเลือกจากปฏิทิน
+  /// การ์ดวันที่ปลูก — มีกิจกรรมเก่า → dropdown เลือกจากวันปลูกที่
+  /// เคยบันทึก; กิจกรรมแรก/แก้ร่าง → พิมพ์เองหรือเลือกจากปฏิทิน
   Widget _plantedDateCard() => Container(
     width: double.infinity,
     padding: const EdgeInsets.all(16),
@@ -38,17 +36,117 @@ extension _ActivityDetailSections on _ActivityDetailViewState {
       borderRadius: BorderRadius.circular(12),
       border: Border.all(color: Colors.grey.shade400, width: 1.5),
     ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _cardHeader('วันที่ปลูก'),
-        const Text(
-          'พิมพ์ตัวเลข วัน เดือน ปี (พ.ศ.) ติดกัน\n'
-          'เช่น 01022569 → 01/02/2569 (ขีด / ใส่ให้อัตโนมัติ)',
-          style: TextStyle(fontSize: 14, color: Colors.black54),
+    child: FutureBuilder<List<(DateTime, int)>>(
+      future: _plantedOptsFut,
+      builder: (context, snap) {
+        final opts = snap.data;
+        final useDropdown =
+            widget.draft == null && opts != null && opts.isNotEmpty;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _cardHeader('วันที่ปลูก'),
+            Text(
+              useDropdown
+                  ? 'เลือกจากวันปลูกที่บันทึกในกิจกรรมก่อนหน้า'
+                  : 'พิมพ์ตัวเลข วัน เดือน ปี (พ.ศ.) ติดกัน\n'
+                      'เช่น 01022569 → 01/02/2569 (ขีด / ใส่ให้อัตโนมัติ)',
+              style: const TextStyle(fontSize: 14, color: Colors.black54),
+            ),
+            const SizedBox(height: 12),
+            // โหลดไม่เสร็จ → spinner; error/ว่าง → ช่องพิมพ์เดิม
+            // (ออฟไลน์/ข้อมูลเสียต้องกรอกวันที่ได้เสมอ ไม่ค้างโหลด)
+            if (opts == null && snap.connectionState != ConnectionState.done)
+              const SizedBox(
+                height: 52,
+                child: Center(
+                  child: SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              )
+            else if (useDropdown)
+              _plantedDropdown(opts)
+            else
+              _plantedField(),
+          ],
+        );
+      },
+    ),
+  );
+
+  /// dropdown วันปลูกจากกิจกรรมรอบก่อน — label "dd/mm/yyyy — ครั้งที่ N"
+  Widget _plantedDropdown(List<(DateTime, int)> opts) {
+    final labels = [
+      for (final o in opts)
+        '${_ActivityDetailViewState._fmtThai(o.$1)} — ครั้งที่ ${o.$2}',
+    ];
+    final selIdx = _plantedAt == null
+        ? null
+        : opts.indexWhere(
+            (o) =>
+                o.$1.year == _plantedAt!.year &&
+                o.$1.month == _plantedAt!.month &&
+                o.$1.day == _plantedAt!.day,
+          );
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () async {
+        final idx = await showOptionPopup(
+          context,
+          title: 'วันที่ปลูก',
+          labels: labels,
+          selectedIndex: selIdx != null && selIdx >= 0 ? selIdx : null,
+        );
+        if (idx != null) {
+          _set(() {
+            _plantedAt = opts[idx].$1;
+            _dateCtrl.text = _ActivityDetailViewState._fmtThai(opts[idx].$1);
+          });
+        }
+      },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: _plantedAt == null ? Colors.grey.shade300 : AppColors.green,
+            width: _plantedAt == null ? 1 : 1.5,
+          ),
         ),
-        const SizedBox(height: 12),
-        TextField(
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                _plantedAt == null
+                    ? 'แตะเพื่อเลือก'
+                    : _ActivityDetailViewState._fmtThai(_plantedAt!),
+                style: TextStyle(
+                  fontSize: 17,
+                  color: _plantedAt == null
+                      ? Colors.black38
+                      : Colors.black87,
+                ),
+              ),
+            ),
+            const Icon(
+              Iconsax.arrow_circle_down,
+              size: 28,
+              color: Colors.black87,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// ช่องพิมพ์วันที่เดิม + ปุ่มปฏิทิน — ใช้เมื่อยังไม่มีกิจกรรมเก่า
+  /// (กิจกรรมครั้งแรก) หรือเปิดมาแก้ร่าง
+  Widget _plantedField() => TextField(
           textAlign: TextAlign.start,
           controller: _dateCtrl,
           keyboardType: TextInputType.datetime,
@@ -80,10 +178,7 @@ extension _ActivityDetailSections on _ActivityDetailViewState {
             ),
           ),
           onChanged: (_) => _plantedAt = null,
-        ),
-      ],
-    ),
-  );
+        );
 
   /// การ์ดกลุ่มสร้างอ้อย — ตัวเลือกจาก /meta/options
   Widget _caneGroupCard() => Container(
@@ -1012,8 +1107,8 @@ extension _ActivityDetailSections on _ActivityDetailViewState {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: Image.file(
-                      File(_photos[i]),
+                    child: appFileImage(
+                      _photos[i],
                       width: 88,
                       height: 88,
                       cacheWidth: 176,
@@ -1045,22 +1140,7 @@ extension _ActivityDetailSections on _ActivityDetailViewState {
           ),
         ],
         const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          height: 46,
-          child: OutlinedButton.icon(
-            onPressed: _photos.length < 3 ? _pickPhoto : null,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.green,
-              side: const BorderSide(color: AppColors.green),
-            ),
-            icon: const Icon(Iconsax.camera, size: 24),
-            label: const Text(
-              'เพิ่มรูปภาพ',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ),
+        AddPhotoButton(onTap: _pickPhoto, enabled: _photos.length < 3),
       ],
     ),
   );
