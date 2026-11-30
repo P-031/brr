@@ -61,7 +61,7 @@ extension _MapInteractions on _MapBodyState {
 
   /// สีพื้น/เส้นของแปลง — กำหนดจุดเสี่ยงแล้ว=สีตามชนิดภัย
   /// (ชุดเดียวกับ chip ใน info sheet) / ที่เหลือ (บันทึกแล้ว
-  /// รวมร่างในเครื่อง)=ม่วง; ที่กำลังวัดอยู่วาดชมพูแยกใน _polygons
+  /// รวมร่างในเครื่อง)=ม่วง; ที่กำลังวัดอยู่วาดทองแยกใน _polygons
   (Color, Color) _parcelColors(Parcel p, Map<String, String> risks) {
     // จุดเสี่ยงทาตามสีชนิดภัยเสมอ; ที่เหลือ (บันทึกแล้ว/ratingร่าง) = ม่วง
     final type = risks[p.id] ?? '';
@@ -333,8 +333,8 @@ extension _MapInteractions on _MapBodyState {
         }(),
       if (!widget.parcelBrowser)
         (
-          AppColors.pink.withValues(alpha: 0.2),
-          AppColors.pink,
+          AppColors.gold.withValues(alpha: 0.3),
+          AppColors.gold,
           Iconsax.edit_2,
           'ขอบที่กำลังวาด',
         ),
@@ -428,12 +428,12 @@ extension _MapInteractions on _MapBodyState {
     if (vm.draft.length < 3) return _polyCache;
     return {
       ..._polyCache,
-      // ขอบที่กำลังวาด — ชมพูทั้งหมดตอนเดินวัด/ปักหมุด (ตัวเดียว ถูกมาก)
+      // ขอบที่กำลังวาด — ทองทั้งหมดตอนเดินวัด/ปักหมุด (ตัวเดียว ถูกมาก)
       Polygon(
         polygonId: const PolygonId('draft'),
         points: [for (final x in vm.draft) _MapBodyState._ll(x)],
-        fillColor: AppColors.pink.withValues(alpha: 0.2),
-        strokeColor: AppColors.pink,
+        fillColor: AppColors.gold.withValues(alpha: 0.3),
+        strokeColor: AppColors.gold,
         strokeWidth: 3,
       ),
     };

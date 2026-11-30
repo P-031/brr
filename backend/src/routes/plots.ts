@@ -106,11 +106,17 @@ const updatePlotBody = z
   message: "ไม่มีข้อมูลให้แก้",
 });
 
-const overlapCheckBody = z.object({
-  survey: surveySchema,
-  season: seasonText,
-  plotId: z.string().trim().min(1).max(64).optional(),
-});
+const overlapCheckBody = z
+  .object({
+    survey: surveySchema.optional(),
+    points: z.array(pointSchema).min(3).optional(),
+    season: seasonText,
+    plotId: z.string().trim().min(1).max(64).optional(),
+    farmerId: z.string().trim().min(1).max(64).optional(),
+  })
+  .refine((v) => v.survey != null || v.points != null, {
+    message: "ไม่มีขอบแปลง",
+  });
 
 const yieldBody = z.object({
   id: clientId,
@@ -424,17 +430,32 @@ fieldRouter.post(
   "/plots/overlap-check",
   route(async (req, res) => {
     const user = currentUser(req);
-    requireFarmer(user);
+    if (user.role !== "FARMER" && user.role !== "OFFICER") {
+      throw new HttpError(403, "เฉพาะชาวไร่หรือเจ้าหน้าที่");
+    }
     const body = overlapCheckBody.parse(req.body);
     if (!body.plotId) await assertSeason(body.season);
     if (body.plotId) await ownedPlot(user, body.plotId);
 
-    const measured = measureSurvey(body.survey, new Date());
+    // officer เช็กแทนชาวไร่ในความดูแลได้ — farmerId ใช้ตัดสิน
+    // conflict "ของตัวเอง" ให้ตรงกับที่จะถูกบันทึกจริง
+    let farmerId = user.id;
+    if (user.role === "OFFICER" && body.farmerId) {
+      const link = await prisma.farmerCare.findUnique({
+        where: { officerId_farmerId: { officerId: user.id, farmerId: body.farmerId } },
+      });
+      if (!link) throw new HttpError(404, "ไม่พบชาวไร่");
+      farmerId = body.farmerId;
+    }
+
+    const measured = body.survey
+      ? measureSurvey(body.survey, new Date())
+      : measurePoints(body.points!);
     const rows = await overlappingPlots(prisma, measured.ring, body.season, body.plotId);
     res.json({
       ...areaFields(measured.areaSqm),
       points: measured.ring,
-      conflicts: blockingOverlaps(rows, measured.areaSqm, user.id),
+      conflicts: blockingOverlaps(rows, measured.areaSqm, farmerId),
     });
   }),
 );
@@ -1395,6 +1416,7 @@ fieldRouter.get(
         id: row.id,
         title: row.title,
         body: row.body,
+        requestId: row.requestId,
         createdAt: row.createdAt.toISOString(),
         read: row.readAt !== null,
       })),

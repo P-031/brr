@@ -13,6 +13,7 @@ import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 import 'package:brr/features/map/models/parcel_meta.dart';
 import 'package:brr/features/map/models/plot_detail.dart';
 import 'package:brr/features/map/views/activity_detail_view.dart';
+import 'package:brr/features/map/widgets/add_photo_button.dart';
 
 /// หน้า "บันทึกกิจกรรม ครั้งที่ N" — เปิดจากการ์ดกิจกรรมใน
 /// info sheet: สรุปแปลง + ถ่ายรูป (สูงสุด 3) + ปุ่มบันทึก
@@ -308,9 +309,9 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
                                       radius: 11,
                                       backgroundColor: Colors.white,
                                       child: Icon(
-                                        Iconsax.close_circle,
+                                        Icons.close,
                                         size: 16,
-                                        color: Colors.black87,
+                                        color: Colors.red,
                                       ),
                                     ),
                                   ),
@@ -321,29 +322,13 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
                         ),
                         const SizedBox(height: 12),
                       ],
-                      SizedBox(
-                        width: double.infinity,
+                      AddPhotoButton(
+                        onTap: _pickPhoto,
+                        enabled: _photos.length < _maxPhotos,
                         height: 50,
-                        child: OutlinedButton.icon(
-                          onPressed: _photos.length < _maxPhotos
-                              ? _pickPhoto
-                              : null,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.green,
-                            side: const BorderSide(color: Color(0xFFDDDDDD)),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                          icon: const Icon(Iconsax.camera, size: 22),
-                          label: const Text(
-                            'เพิ่มรูปภาพ',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
+                        fontSize: 17,
+                        iconSize: 22,
+                        borderColor: const Color(0xFFDDDDDD),
                       ),
                     ],
                   ),

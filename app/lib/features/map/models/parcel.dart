@@ -136,9 +136,12 @@ class Parcel {
   /// should be the authoritative value (full-ellipsoid precision).
   double get areaSquareMeters {
     if (points.length < 3) return 0;
-    return mt.SphericalUtil.computeArea([
+    // computeArea คืน NaN ได้แม้ input finite (จุดซ้ำติด/ตรงข้ามโลก)
+    // — NaN หลุดไปถึง formatThaiArea → .round() throw จอแดง
+    final a = mt.SphericalUtil.computeArea([
       for (final p in points) mt.LatLng(p.latitude, p.longitude),
     ]).toDouble();
+    return a.isFinite ? a : 0;
   }
 
   /// Thai land unit: 1 rai = 1600 m².
@@ -149,6 +152,7 @@ class Parcel {
   static String formatThaiArea(double sqm) {
     // ปัดตร.วารวมก่อนแล้วค่อยแยกหน่วย — กันเคสขอบช่วง เช่น 99.6 ตร.วา
     // เดิมแสดง "0 งาน 100 ตร.วา" (ไม่ carry ขึ้นงาน)
+    if (!sqm.isFinite || sqm < 0) sqm = 0;
     final sqWa = (sqm / 4).round(); // 1 ตร.วา = 4 ตร.ม.
     final rai = sqWa ~/ 400;
     final ngan = (sqWa % 400) ~/ 100;

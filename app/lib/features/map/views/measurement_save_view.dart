@@ -13,6 +13,7 @@ import 'package:brr/core/utils/fuzzy_search.dart';
 import 'package:brr/core/widgets/digit_formatter.dart';
 import 'package:brr/core/widgets/discard_guard.dart';
 import 'package:brr/core/widgets/image_source_sheet.dart';
+import 'package:brr/features/map/widgets/add_photo_button.dart';
 
 part 'measurement_save_fields.dart';
 part 'measurement_save_dialogs.dart';
@@ -713,9 +714,9 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
                                         radius: 11,
                                         backgroundColor: Colors.white,
                                         child: Icon(
-                                          Iconsax.close_circle,
+                                          Icons.close,
                                           size: 16,
-                                          color: Colors.black87,
+                                          color: Colors.red,
                                         ),
                                       ),
                                     ),
@@ -725,24 +726,11 @@ class _MeasurementSaveState extends State<MeasurementSaveView> {
                             ),
                           ),
                         if (_photos.isNotEmpty) const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 46,
-                          child: OutlinedButton.icon(
-                            onPressed: _photos.length < 3 ? _pickPhoto : null,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFF1B5E20),
-                              side: const BorderSide(color: Color(0xFF1B5E20)),
-                            ),
-                            icon: const Icon(Iconsax.camera, size: 24),
-                            label: const Text(
-                              'เพิ่มรูปภาพ',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
+                        AddPhotoButton(
+                          onTap: _pickPhoto,
+                          enabled: _photos.length < 3,
+                          borderColor: const Color(0xFF1B5E20),
+                          color: const Color(0xFF1B5E20),
                         ),
                       ],
                     ),

@@ -9,6 +9,7 @@ class NotificationItem {
     required this.body,
     required this.time,
     this.unread = false,
+    this.requestId,
   });
 
   /// parse จาก wire item — wire format อยู่ชั้น model ไม่ให้
@@ -18,6 +19,9 @@ class NotificationItem {
     body: '${j['body'] ?? ''}',
     time: _fmtTime(j['createdAt']),
     unread: j['read'] != true,
+    requestId: '${j['requestId'] ?? ''}'.trim().isEmpty
+        ? null
+        : '${j['requestId']}',
   );
 
   static String _fmtTime(Object? iso) {
@@ -29,4 +33,8 @@ class NotificationItem {
   final String body;
   final String time;
   final bool unread;
+
+  /// id คำขอแปลงที่แจ้งเตือนอ้างถึง — มีเฉพาะแจ้งเตือนเรื่องคำขอ
+  /// (มีคำขอใหม่/อนุมัติ/ไม่ผ่าน); กดการ์ดเปิดหน้าคำขอได้
+  final String? requestId;
 }

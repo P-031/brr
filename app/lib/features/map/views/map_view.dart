@@ -350,7 +350,7 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
   static Future<BitmapDescriptor> _numberedPin(
     int n, {
     ui.Color ring = Colors.white,
-    ui.Color color = AppColors.pink,
+    ui.Color color = AppColors.gold,
   }) async {
     // Drawn at 3x then scaled down — crisp edges on hi-dpi screens.
     const ratio = 3.0;
@@ -565,7 +565,7 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                       polygons: _polygons(vm),
                       // วงกลมความคลาดเคลื่อน GPS รอบจุดตัวเอง —
                       // cyan สดตัดทั้งพื้นภาพดาวเทียม (เขียว/น้ำตาล)
-                      // และสี polygon ทั้งหมด (ม่วง/ชมพู/แดง/ส้ม/เหลือง)
+                      // และสี polygon ทั้งหมด (ม่วง/ทอง/แดง/ส้ม/เหลือง)
                       // ให้เห็นว่าตำแหน่งแม่นแค่ไหนตอนลงจุดวัด
                       circles: {
                         // web: desktop geolocation เป็น IP/network

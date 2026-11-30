@@ -919,7 +919,6 @@ class MapViewModel extends ChangeNotifier {
     if (_draft.isNotEmpty) {
       const dist = Distance();
       final d = dist.as(LengthUnit.Meter, _draft.last, fix);
-      if (d < 2.5) return 'อยู่ใกล้จุดล่าสุดเกินไป — เดินออกไปอีก';
       // เกณฑ์เดียวกับ backend — จุดนี้ไกลเกินกว่าจะเดินถึงจากจุดก่อน
       // (3 ม./วิ) แปลว่าพิกัดกระโดด ไม่ใช่ตำแหน่งจริง
       if (_corners.isNotEmpty) {

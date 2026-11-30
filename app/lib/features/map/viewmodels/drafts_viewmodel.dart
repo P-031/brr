@@ -5,6 +5,7 @@ import 'package:brr/core/services/api_client.dart';
 import 'package:brr/features/auth/models/user_profile.dart';
 import 'package:brr/features/map/data/parcel_local_store.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
+import 'package:brr/features/map/models/activity_draft.dart';
 import 'package:brr/features/map/data/satellite_thumb_service.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/models/sat_thumb.dart';
@@ -223,6 +224,27 @@ class DraftsViewModel extends ChangeNotifier {
       confirm: !r.draft,
       photos: r.photos,
     );
+  }
+
+  /// กิจกรรมที่คิวรอส่งอัตโนมัติทั้งหมด — หน้า "รอส่ง" list
+  Future<List<ActivityDraft>> queuedActivityList() =>
+      _service.queuedActivityDrafts();
+
+  /// ชื่อแปลงจาก cache แผนที่ในเครื่อง (id → name) — หน้าคิว
+  /// โชว์ชื่อแปลงออฟไลน์ได้โดยไม่ยิงเน็ต
+  Future<Map<String, String>> cachedPlotNames() =>
+      _service.cachedParcelNames();
+
+  /// ส่งคิวที่ค้างขึ้นระบบทันที — ไม่ต้องรอ connectivity กลับ
+  /// เอง; คืน error text หรือ null เมื่อ flush จบ (รายการที่ยัง
+  /// ส่งไม่ได้ค้างในคิวต่อไป)
+  Future<String?> flushQueue() async {
+    try {
+      await _service.flushQueuedActivities();
+      return null;
+    } catch (e) {
+      return '$e'.replaceFirst('Exception: ', '');
+    }
   }
 
   /// ดาวน์โหลด/อัปเดตจุดเสี่ยงภัยพิบัติล่าสุดลงเครื่อง —

@@ -9,8 +9,14 @@ import 'package:latlong2/latlong.dart';
 List<LatLng> outlineLatLngs(Object? raw) {
   final points = <LatLng>[];
 
+  // `is num` ผ่าน NaN/Infinity — พิกัดเสียต้องตัดทิ้งเหมือนชนิดผิด
+  // (computeArea แตกเป็น NaN ต่อ → .round() throw จอแดงทั้งหน้า)
+  bool finiteNum(Object? v) => v is num && v.toDouble().isFinite;
+
   void addMap(Object? c) {
-    if (c is Map && c['latitude'] is num && c['longitude'] is num) {
+    if (c is Map &&
+        finiteNum(c['latitude']) &&
+        finiteNum(c['longitude'])) {
       points.add(
         LatLng(
           (c['latitude'] as num).toDouble(),
@@ -22,7 +28,10 @@ List<LatLng> outlineLatLngs(Object? raw) {
 
   void addPair(Object? c) {
     // GeoJSON เรียง [longitude, latitude]
-    if (c is List && c.length >= 2 && c[0] is num && c[1] is num) {
+    if (c is List &&
+        c.length >= 2 &&
+        finiteNum(c[0]) &&
+        finiteNum(c[1])) {
       points.add(LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()));
     }
   }

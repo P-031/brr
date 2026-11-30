@@ -10,6 +10,7 @@ import 'package:brr/features/home/viewmodels/home_viewmodel.dart';
 import 'package:brr/features/map/viewmodels/drafts_viewmodel.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
 import 'package:brr/features/map/views/drafts_view.dart';
+import 'package:brr/features/map/views/queued_activities_view.dart';
 import 'package:brr/features/map/views/map_view.dart';
 import 'package:brr/features/notifications/viewmodels/notifications_viewmodel.dart';
 import 'package:brr/features/notifications/views/notifications_view.dart';
@@ -169,27 +170,48 @@ class _HomeBody extends StatelessWidget {
             valueListenable: DraftsViewModel.queuedCountListenable,
             builder: (_, queued, _) {
               if (queued == 0) return const SizedBox.shrink();
-              return Container(
-                width: double.infinity,
-                margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Material(
                   color: AppColors.goldLight,
                   borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Iconsax.cloud_change,
-                      size: 16,
-                      color: AppColors.green,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    // กดเปิดหน้าคิว — เห็นว่าอะไรค้าง + ส่งตอนนี้ได้
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => QueuedActivitiesView(
+                          vm: createDraftsViewModel(context),
+                        ),
+                      ),
                     ),
-                    const SizedBox(width: 8),
-                    Text('รอส่งอัตโนมัติ $queued รายการเมื่อออนไลน์'),
-                  ],
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Iconsax.cloud_change,
+                            size: 16,
+                            color: AppColors.green,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'รอส่งอัตโนมัติ $queued รายการเมื่อออนไลน์',
+                            ),
+                          ),
+                          const Icon(
+                            Icons.chevron_right,
+                            size: 18,
+                            color: Colors.black45,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               );
             },
