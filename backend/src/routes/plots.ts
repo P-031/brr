@@ -426,7 +426,7 @@ fieldRouter.post(
     const user = currentUser(req);
     requireFarmer(user);
     const body = overlapCheckBody.parse(req.body);
-    await assertSeason(body.season);
+    if (!body.plotId) await assertSeason(body.season);
     if (body.plotId) await ownedPlot(user, body.plotId);
 
     const measured = measureSurvey(body.survey, new Date());
