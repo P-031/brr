@@ -277,10 +277,12 @@ class ParcelService {
       return [for (final m in local) ActivityDraft(m)];
     }
     final decoded = jsonDecode(res.body);
+    final deleted = await _local.deletedActivityIds();
     final remote = decoded is Map && decoded['items'] is List
         ? [
             for (final x in decoded['items'] as List)
-              if (x is Map) Map<String, dynamic>.from(x),
+              if (x is Map && !deleted.contains('${x['id']}'))
+                Map<String, dynamic>.from(x),
           ]
         : const <Map<String, dynamic>>[];
     final byServerId = {for (final r in remote) '${r['id']}': r};
@@ -336,16 +338,28 @@ class ParcelService {
   /// รายการที่เคยขึ้น server แล้ว (ส่งสำเร็จ/มี version) คิว
   /// DELETE /activities/:id ตามหลัง — ลบแต่ในเครื่องฝั่ง
   /// server จะกลายเป็น record เรือนแม่
-  Future<void> removeActivityDraft(String id) async {
+  ///
+  /// `serverId`/`plotId` จาก caller — record ที่ merge มาจาก
+  /// server ล้วนไม่มีใน local (act=null) ต้องใช้ค่านี้คิวลบ
+  /// มิฉะนั้นลบไม่ได้เลย; tombstone กัน merge เด้งการ์ดกลับ
+  /// ระหว่างรอ DELETE ถึง server
+  Future<void> removeActivityDraft(
+    String id, {
+    String? serverId,
+    String? plotId,
+  }) async {
     final act = await _local.activityById(id);
     await _local.removeActivityDraft(id);
-    if (act == null) return;
-    final serverId = '${act['serverId'] ?? ''}';
-    final onServer = act['submitStatus'] == 'sent' || act['version'] is int;
-    if (!onServer || serverId.isEmpty) return;
-    final v = toIntOrNull(act['version']);
-    await _queuePendingEdit('${act['plotId'] ?? ''}', {
-      'activityId': serverId,
+    final sid = act != null ? '${act['serverId'] ?? ''}' : (serverId ?? '');
+    final onServer = act != null
+        ? act['submitStatus'] == 'sent' || act['version'] is int
+        : sid.isNotEmpty;
+    if (!onServer || sid.isEmpty) return;
+    final pid = '${act?['plotId'] ?? plotId ?? ''}';
+    await _local.addDeletedActivityId(sid);
+    final v = toIntOrNull(act?['version']);
+    await _queuePendingEdit(pid, {
+      'activityId': sid,
       'version': ?v,
     }, kind: 'activityDelete');
     // ไม่รอผล — flush จัดการ retry/ออฟไลน์เองตามกลไกคิวเดิม
@@ -1501,6 +1515,7 @@ class ParcelService {
       // การลบสำเร็จแล้ว ไม่นับเป็น fail
       if (kind == 'activityDelete' && res.statusCode == 404) {
         sentKeys.add(key);
+        await _local.removeDeletedActivityId('${body['activityId'] ?? ''}');
         continue;
       }
       // version ที่คิวไว้ตั้งแต่ตอนแก้อาจ stale — server ตอบ 409
@@ -1525,6 +1540,9 @@ class ParcelService {
       // DELETE คืน 204 / คำขอคืน 201 — นับ 2xx ทุกตัวเป็นสำเร็จ
       if (res.statusCode >= 200 && res.statusCode < 300) {
         sentKeys.add(key);
+        if (kind == 'activityDelete') {
+          await _local.removeDeletedActivityId('${body['activityId'] ?? ''}');
+        }
         continue;
       }
       // 401/403 = session ยังไม่พร้อม (token ค้าง/หมดอายุ) ไม่ใช่
@@ -1609,7 +1627,11 @@ class ParcelService {
   Future<void> retryFailedEdit(FailedEditRecord entry) async {
     final plotId = entry.plotId ?? '';
     final body = entry.body;
-    if (plotId.isEmpty || body == null) {
+    // activityDelete ส่งไป path ของ activityId เอง ไม่ต้อง
+    // ใช้ plotId — record ที่มาจาก server ล้วนอาจไม่มี plotId
+    // ตอนคิวลบ เช็ก plotId ตรงนี้จะบล็อก retry ถาวร
+    final needsPlotId = entry.kind != 'activityDelete';
+    if (body == null || (needsPlotId && plotId.isEmpty)) {
       throw Exception('ข้อมูลรายการเสีย ส่งใหม่ไม่ได้');
     }
     await _queuePendingEdit(
@@ -1623,14 +1645,35 @@ class ParcelService {
     await flushPendingEdits();
   }
 
-  /// ทิ้งรายการเดียว — ผู้ใช้ยืนยันแล้วว่าไม่เอาค่าที่เคยแก้
-  Future<void> discardFailedEdit(FailedEditRecord entry) =>
-      _local.updateFailedEdits((items) async {
-        items.removeWhere((e) => _sameFailedEdit(e, entry.raw));
-      });
+  /// ทิ้งรายการเดียว — ผู้ใช้ยืนยันแล้วว่าไม่เอาค่าที่เคยแก้;
+  /// ถ้าเป็นการลบกิจกรรมที่ส่งไม่ถึง server ให้ล้าง tombstone
+  /// ด้วย — record บน server ยังอยู่จริง การ์ดควรเด้งกลับ
+  /// ไม่ใช่หายไปเงียบๆ ทั้งที่ยังไม่ได้ลบ
+  Future<void> discardFailedEdit(FailedEditRecord entry) async {
+    await _clearDeleteTombstone(entry.raw);
+    await _local.updateFailedEdits((items) async {
+      items.removeWhere((e) => _sameFailedEdit(e, entry.raw));
+    });
+  }
 
-  /// ทิ้งทั้งหมด — ปุ่ม "ล้างรายการ" ในหน้าแจ้งเตือน
-  Future<void> discardAllFailedEdits() => _local.clearFailedEdits();
+  /// ทิ้งทั้งหมด — ปุ่ม "ล้างรายการ" ในหน้าแจ้งเตือน;
+  /// ล้าง tombstone ของการลบที่ค้างทั้งหมดเหมือนกัน
+  Future<void> discardAllFailedEdits() async {
+    for (final e in await _local.loadFailedEdits()) {
+      await _clearDeleteTombstone(e);
+    }
+    await _local.clearFailedEdits();
+  }
+
+  /// ล้าง tombstone ถ้า entry เป็นการลบกิจกรรม —
+  /// record ที่ซ่อนไว้จะกลับมาแสดงตามข้อมูลบน server
+  Future<void> _clearDeleteTombstone(Map<String, dynamic> raw) async {
+    if (raw['kind'] != 'activityDelete') return;
+    final body = raw['body'];
+    if (body is Map) {
+      await _local.removeDeletedActivityId('${body['activityId'] ?? ''}');
+    }
+  }
 
   /// เทียบ entry ด้วย plotId+queuedAt — body อาจถูก merge/แก้
   /// ตอน retry เลยเทียบทั้ง object ไม่ได้

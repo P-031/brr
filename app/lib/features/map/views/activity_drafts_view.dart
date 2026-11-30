@@ -71,7 +71,7 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
       ),
     );
     if (ok != true) return;
-    await widget.vm.removeActivityDraft(a.id);
+    await widget.vm.removeActivityDraft(a);
     if (mounted) {
       _reload();
       showResultDialog(context, success: true, title: 'ลบกิจกรรมแล้ว');
