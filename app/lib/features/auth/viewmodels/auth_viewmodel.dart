@@ -304,6 +304,9 @@ class AuthViewModel extends ChangeNotifier {
     // server-side, or saved accounts' refresh tokens would die too
     // and the account picker on the login screen would be useless.
     await _clear();
+    // ตัด keep-alive socket ของ session เก่า — client สร้างใหม่
+    // lazy รอบถัดไป service ที่ถือ api เดิมยังใช้ได้
+    api.close();
     // badge "ดูแล้ว" เป็นสถานะตามผู้ใช้ — ล้างไม่ให้คนถัดไปบนเครื่อง
     // เดียวกันเห็น badge ตามการดูของคนก่อน (ร่าง/คิวส่งไม่แตะ)
     unawaited(ParcelService.clearActivitySeen());

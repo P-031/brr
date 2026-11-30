@@ -30,7 +30,10 @@ class ApiClient {
   ApiClient({required this._getAccessToken});
 
   final Future<String?> Function() _getAccessToken;
-  final http.Client _client = http.Client();
+  // non-final — close() สร้างตัวใหม่แทนเพื่อตัด keep-alive ค้าง
+  // โดยไม่ทำ instance นี้ใช้ไม่ได้อีก
+  http.Client _client = http.Client();
+  http.Client? _streamClientField;
 
   /// Client เฉพาะ streaming — ปิด autoUncompress เพื่อนับ bytes
   /// บนสายจริง (ตรง Content-Length ของ payload ที่บีบ) แล้วค่อย
@@ -39,9 +42,19 @@ class ApiClient {
   // web ไม่มี dart:io HttpClient — browser แกะ gzip ให้เองอยู่แล้ว
   // (Accept-Encoding เป็น forbidden header set เองไม่ได้) เลย
   // progress วัดจากขนาดที่แตกแล้วแทนขนาดบนสาย
-  late final http.Client _streamClient = kIsWeb
+  http.Client get _streamClient => _streamClientField ??= kIsWeb
       ? http.Client()
       : IOClient(HttpClient()..autoUncompress = false);
+
+  /// ปิด connection ที่ค้าง (keep-alive socket) — เรียกตอน sign out;
+  /// request ถัดไปใช้ client ใหม่ที่สร้าง lazy เอง ไม่ต้อง new
+  /// ApiClient ทำให้ service ที่ถือ instance เดิมใช้ต่อได้
+  void close() {
+    _client.close();
+    _client = http.Client();
+    _streamClientField?.close();
+    _streamClientField = null;
+  }
 
   /// request ทั่วไปต้องไม่แขวนบนเครือข่ายที่ dead-but-open —
   /// 30 วิพอสำหรับ endpoint ขนาดเล็กทั้งหมดในแอป

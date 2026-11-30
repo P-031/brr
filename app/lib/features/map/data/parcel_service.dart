@@ -864,15 +864,35 @@ class ParcelService {
   /// server เทียบ ilike ตรงเป๊ะรวมช่องว่าง — เลียน looseContains
   /// ฝั่ง client: ยิงทั้งคำตัดช่องว่าง ("ดาว ดาว"→"ดาวดาว") +
   /// ทีละคำพร้อมกันแล้วเอาตัวที่เจอทุกคำ (หลายคำคนละช่องก็เจอ)
-  Future<List<Parcel>> searchParcels(String q) async {
+  ///
+  /// [onPartial] ถูกเรียกทันทีที่ผลคำตัดช่องว่างมาก่อน — caller โชว์
+  /// ผลชุดแรกได้เลยไม่ต้องรอ query ทีละคำ (ที่ช้ากว่า) เสร็จ ผล
+  /// union ตัวเต็มคืนจาก future ตามเดิม
+  Future<List<Parcel>> searchParcels(
+    String q, {
+    void Function(List<Parcel> partial)? onPartial,
+  }) async {
     final t = q.trim();
     if (t.isEmpty) return const [];
     if (ApiConfig.enabled && _api != null) {
       final compact = t.replaceAll(RegExp(r'\s+'), '');
       final tokens =
           t.split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toSet().toList();
+      final compactF = _searchPlotsOnce(compact);
+      if (onPartial != null) {
+        unawaited(
+          compactF.then(
+            (list) {
+              try {
+                onPartial(list);
+              } catch (_) {}
+            },
+            onError: (_) {},
+          ),
+        );
+      }
       final results = await Future.wait([
-        _searchPlotsOnce(compact),
+        compactF,
         if (tokens.length > 1)
           for (final tok in tokens.take(4)) _searchPlotsOnce(tok),
       ]);

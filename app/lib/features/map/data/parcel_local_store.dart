@@ -131,7 +131,13 @@ class ParcelLocalStore {
   }
 
   static Future<T> _serialized<T>(Future<T> Function() op) {
-    final run = _writeQueue.then((_) => op());
+    // watchdog 15s — op ค้างถาวร (เคยเจอในเทสที่ future ผูก
+    // FakeAsync zone ที่ตายไปแล้ว) จะลากทุก IO หลังรอไม่จบ;
+    // timeout แล้วปล่อยคิวเดินต่อ — op เดิมอาจทำงานต่อข้างหลัง
+    // แต่ยังดีกว่าคิวตายทั้งชุด
+    final run = _writeQueue.then(
+      (_) => op().timeout(const Duration(seconds: 15)),
+    );
     _writeQueue = run.then((_) {}, onError: (_) {});
     return run;
   }

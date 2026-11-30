@@ -328,15 +328,22 @@ class MapViewModel extends ChangeNotifier {
   bool get remoteSearching => _remoteSearching;
 
   Future<void> _fetchRemoteSuggestions(String q) async {
-    try {
-      final found = await _service.searchParcels(q);
-      // ผู้ใช้พิมพ์ต่อ/ล้างช่องระหว่างรอ — ผลเก่าทิ้ง
+    // ผู้ใช้พิมพ์ต่อ/ล้างช่องระหว่างรอ — ผลเก่าทิ้ง
+    void apply(List<Parcel> found) {
       if (q != _searchQuery || _disposed) return;
       final localIds = {for (final p in _parcels) p.id};
       _remoteSuggestions = [
         for (final p in found)
           if (!localIds.contains(p.id)) p,
       ];
+      _safeNotify();
+    }
+
+    try {
+      // onPartial โชว์ผลคำตัดช่องว่างก่อนไม่ต้องรอ query ทีละคำ
+      final found = await _service.searchParcels(q, onPartial: apply);
+      if (q != _searchQuery || _disposed) return;
+      apply(found);
     } catch (_) {
       // เน็ตล่ม — เงียบไว้ เหลือผลจากของในเครื่องอย่างเดียว
     }
@@ -536,13 +543,20 @@ class MapViewModel extends ChangeNotifier {
     _viewBox = b;
     if (moved) _invalidateRender();
     final cov = _coverage;
-    if (_loadingViewport ||
-        (!force &&
-            cov != null &&
-            b.w >= cov.w &&
-            b.s >= cov.s &&
-            b.e <= cov.e &&
-            b.n <= cov.n)) {
+    if (_loadingViewport) {
+      // fetch กรอบเก่าค้างอยู่ — จำกรอบล่าสุดไว้ ถ้าไม่ถูกคลุมจะ
+      // fetch ต่อท้ายหลังงานเดิมจบ (เดิมข้ามทิ้ง → กล้องหยุดที่
+      // กรอบใหม่แต่ไม่มี event อีก บริเวณนั้นไม่เคยถูกโหลด แผนที่ว่าง)
+      _pendingViewBox = b;
+      if (moved) _safeNotify();
+      return;
+    }
+    if (!force &&
+        cov != null &&
+        b.w >= cov.w &&
+        b.s >= cov.s &&
+        b.e <= cov.e &&
+        b.n <= cov.n) {
       if (moved) _safeNotify();
       return;
     }
@@ -583,7 +597,26 @@ class MapViewModel extends ChangeNotifier {
     }
     _loadingViewport = false;
     _safeNotify();
+    // มีกรอบใหม่ค้างระหว่าง fetch (ลากต่อขณะกำลังโหลด) — ถ้า
+    // coverage ล่าสุดไม่คลุมกรอบนั้น fetch ต่อทันที ไม่รอ event
+    final pending = _pendingViewBox;
+    _pendingViewBox = null;
+    if (pending != null) {
+      final cov = _coverage;
+      final covered = cov != null &&
+          pending.w >= cov.w &&
+          pending.s >= cov.s &&
+          pending.e <= cov.e &&
+          pending.n <= cov.n;
+      if (!covered) {
+        unawaited(loadViewport(pending.w, pending.s, pending.e, pending.n));
+      }
+    }
   }
+
+  /// กรอบที่ข้ามไว้ขณะ fetch กรอบก่อนยังไม่จบ — เก็บตัวล่าสุดตัวเดียว
+  /// พอ (กรอบกลางๆ ที่ผู้ใช้ผ่านไปแล้วไม่จำเป็น)
+  ({double w, double s, double e, double n})? _pendingViewBox;
 
   bool get loading => _loading;
   String? get error => _error;
