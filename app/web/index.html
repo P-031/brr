@@ -41,6 +41,46 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <!-- Google Maps JS API — web-only key (restrict: HTTP referrers + Maps JavaScript API) -->
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyC02wln478M7ym8FqB1KdMiPbnKhMF8lgs"></script>
+  <script>
+    // Google Maps ใน Flutter platform view ไม่ relayout เองเมื่อ
+    // container ถูกสร้างตอน layout ยังไม่เสร็จ (tile ค้างจนกว่าจะ
+    // มี input event) — canonical fix ของ JS apps คือปล่อย resize
+    // event ให้ SDK relayout เอง (เทียบเท่า
+    // google.maps.event.trigger(map, 'resize')) — ทำครั้งเดียว
+    // ครอบทุก map ที่จะถูก mount ตลอดอายุหน้า
+    (function () {
+      var timer = null;
+      function kick() {
+        // debounce — platform view เด้งหลายตัวติดกันก็ resize ครั้งเดียว
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          window.dispatchEvent(new Event('resize'));
+        }, 200);
+      }
+      // ทุกครั้งที่ platform view (map) ถูกเพิ่มเข้า DOM → kick
+      new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          for (var j = 0; j < muts[i].addedNodes.length; j++) {
+            var n = muts[i].addedNodes[j];
+            if (
+              n.nodeType === 1 &&
+              (n.tagName === 'FLT-PLATFORM-VIEW' ||
+                (n.querySelector && n.querySelector('flt-platform-view')))
+            ) {
+              kick();
+              return;
+            }
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+      // กลับมาที่ tab → map ที่ค้างอยู่ relayout ให้
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) kick();
+      });
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

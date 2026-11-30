@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:provider/provider.dart';
 
+import 'package:brr/app_di.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
 import 'package:brr/features/map/views/failed_edits_view.dart';
 import 'package:brr/features/notifications/models/notification_item.dart';
 import 'package:brr/features/notifications/viewmodels/notifications_viewmodel.dart';
+import 'package:brr/features/parcel_status/views/parcel_status_view.dart';
+import 'package:brr/features/parcel_status/views/request_approval_view.dart';
 
 /// การแจ้งเตือน — list page ดึงจาก `GET /notifications`
 /// (เปิดหน้า = อ่านแล้ว badge เคลียร์)
@@ -17,7 +20,7 @@ class NotificationsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: NotificationsViewModel.forContext,
+      create: createNotificationsViewModel,
       child: const _Body(),
     );
   }
@@ -114,14 +117,10 @@ class _FailedEditsBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const FailedEditsView()),
-          ),
+          onTap: () => Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const FailedEditsView())),
           child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 14,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: Colors.orange.shade300, width: 1.5),
@@ -131,11 +130,7 @@ class _FailedEditsBanner extends StatelessWidget {
                 const CircleAvatar(
                   radius: 26,
                   backgroundColor: Colors.orange,
-                  child: Icon(
-                    Iconsax.warning_2,
-                    color: Colors.white,
-                    size: 28,
-                  ),
+                  child: Icon(Iconsax.warning_2, color: Colors.white, size: 28),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -181,20 +176,39 @@ class _NotificationTile extends StatelessWidget {
 
   final NotificationItem n;
 
+  /// แจ้งเตือนเรื่องคำขอ (มี requestId) กดเปิดหน้าคำขอเลย —
+  /// officer ไปหน้าตัดสิน, farmer ไปหน้าสถานะแปลงดูผล
+  void _open(BuildContext context) {
+    if (n.requestId == null) return;
+    final officer = sessionUser(context)?.isOfficer ?? false;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            officer ? const RequestApprovalView() : const ParcelStatusView(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Material(
         color: n.unread ? AppColors.goldLight : Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: n.unread ? AppColors.gold : Colors.grey.shade300,
-          width: 1.5,
-        ),
-      ),
-      child: Row(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: n.requestId == null ? null : () => _open(context),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: n.unread ? AppColors.gold : Colors.grey.shade300,
+                width: 1.5,
+              ),
+            ),
+            child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           CircleAvatar(
@@ -215,36 +229,43 @@ class _NotificationTile extends StatelessWidget {
                   n.title,
                   style: TextStyle(
                     fontSize: 18,
-                    fontWeight: n.unread
-                        ? FontWeight.bold
-                        : FontWeight.normal,
+                    fontWeight: n.unread ? FontWeight.bold : FontWeight.normal,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   n.body,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    color: Colors.black87,
-                  ),
+                  style: const TextStyle(fontSize: 16, color: Colors.black87),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   n.time,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: Colors.black45,
-                  ),
+                  style: const TextStyle(fontSize: 14, color: Colors.black45),
                 ),
               ],
             ),
           ),
-          if (n.unread)
-            const Padding(
-              padding: EdgeInsets.only(left: 8, top: 4),
-              child: CircleAvatar(radius: 5, backgroundColor: AppColors.gold),
+                if (n.requestId != null)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8, top: 4),
+                    child: Icon(
+                      Icons.chevron_right,
+                      color: Colors.black45,
+                      size: 26,
+                    ),
+                  )
+                else if (n.unread)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8, top: 4),
+                    child: CircleAvatar(
+                      radius: 5,
+                      backgroundColor: AppColors.gold,
+                    ),
+                  ),
+              ],
             ),
-        ],
+          ),
+        ),
       ),
     );
   }

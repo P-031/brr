@@ -4,9 +4,11 @@ import 'package:iconsax/iconsax.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/core/widgets/option_popup.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
+import 'package:brr/features/map/models/plot_detail.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
-import 'package:brr/core/utils/json_safe.dart';
 
 /// หน้าในเมนู ⋮ ของรายละเอียดแปลง — ตาม ref แอปจริง สีตามธีมแอป
 /// (dark green card + ปุ่มเขียว)
@@ -32,25 +34,24 @@ class _ParcelCtx {
 
   /// รหัสแปลง = เลข #NNN ท้ายชื่อ (schema ไม่มีฟิลด์ code แยก)
   final String? plotCode;
-  final Map meta;
+  final ParcelMeta meta;
   final String? farmerName;
   final String? farmerCode;
   final String areaText;
   final String? status;
 
-  factory _ParcelCtx.of(Parcel p, Map<String, dynamic>? detail) {
-    final meta = asStringMap(detail?['meta']) ?? p.meta ?? const {};
-    final farmer = asStringMap(detail?['farmer']);
-    final areaMap = asStringMap(detail?['area']);
-    final rai = toDoubleOrNull(areaMap?['raiDecimal']) ?? p.areaRai;
+  factory _ParcelCtx.of(Parcel p, PlotDetail? detail) {
+    final meta = detail?.meta ?? p.meta ?? const ParcelMeta();
+    final farmer = detail?.farmer;
+    final rai = detail?.area?.raiDecimal ?? p.areaRai;
     return _ParcelCtx(
       landNo: p.landNo,
       plotCode: p.plotCode,
       meta: meta,
-      farmerName: _str(farmer?['displayName']) ?? p.owner,
-      farmerCode: _str(farmer?['username']) ?? _str(farmer?['id']),
+      farmerName: farmer?.displayName ?? p.owner,
+      farmerCode: farmer?.username ?? farmer?.id,
       areaText: rai.toStringAsFixed(2),
-      status: _str(p.status) ?? _str(detail?['status']),
+      status: _str(p.status) ?? detail?.status,
     );
   }
 
@@ -59,7 +60,7 @@ class _ParcelCtx {
     return (v == null || s.isEmpty) ? null : s;
   }
 
-  String? metaStr(String k) => _str(meta[k]);
+  String? metaStr(String k) => meta.str(k);
 }
 
 /// แถบเทาสรุปแปลง — label ซ้าย / value ขวา (เดิมเขียวเข้ม)
@@ -148,18 +149,23 @@ class _EditRouteSeqViewState extends State<EditRouteSeqView> {
       );
       if (mounted) {
         if (queued) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('บันทึกไว้ในเครื่องแล้ว — จะส่งเมื่อออนไลน์'),
-            ),
+          await showResultDialog(
+            context,
+            success: true,
+            title: 'บันทึกไว้ในเครื่องแล้ว',
+            message: 'จะส่งเมื่อออนไลน์',
           );
+          if (!mounted) return;
         }
         Navigator.of(context).pop(true);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+        await showResultDialog(
+          context,
+          success: false,
+          title: 'บันทึกไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
         );
       }
     } finally {
@@ -172,7 +178,7 @@ class _EditRouteSeqViewState extends State<EditRouteSeqView> {
     return Scaffold(
       backgroundColor: const Color(0xFFF4F4F4),
       appBar: brrAppBar('แก้ไข รูท & ลำดับ'),
-      body: FutureBuilder<Map<String, dynamic>?>(
+      body: FutureBuilder<PlotDetail?>(
         future: widget.vm.detail,
         builder: (context, snap) {
           final ctx = _ParcelCtx.of(widget.vm.parcel, snap.data);
@@ -305,8 +311,7 @@ abstract class _RequestViewBaseState<T extends _RequestViewBase>
     if (value == null || _sending) return;
     final blocker = submitBlocker;
     if (blocker != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(blocker)));
+      await showResultDialog(context, success: false, title: blocker);
       return;
     }
     setState(() => _sending = true);
@@ -317,12 +322,15 @@ abstract class _RequestViewBaseState<T extends _RequestViewBase>
         fields: requestFields,
       );
       if (mounted) {
-        Navigator.of(context).pop('ส่งคำขอสำเร็จ — สถานะ: $status');
+        Navigator.of(context).pop('ส่งคำขอสำเร็จ\nสถานะ: $status');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+        await showResultDialog(
+          context,
+          success: false,
+          title: 'ส่งคำขอไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
         );
       }
     } finally {
@@ -405,7 +413,7 @@ abstract class _RequestViewBaseState<T extends _RequestViewBase>
     return Scaffold(
       backgroundColor: const Color(0xFFF4F4F4),
       appBar: brrAppBar(widget.title),
-      body: FutureBuilder<Map<String, dynamic>?>(
+      body: FutureBuilder<PlotDetail?>(
         future: widget.vm.detail,
         builder: (context, snap) {
           final ctx = _ParcelCtx.of(widget.vm.parcel, snap.data);
@@ -1003,12 +1011,15 @@ class _GroupRequestViewState extends _RequestViewBaseState<GroupRequestView> {
         fields: {'maintainGroup': _maintain, 'harvestGroup': _harvest},
       );
       if (mounted) {
-        Navigator.of(context).pop('ส่งคำขอสำเร็จ — สถานะ: $status');
+        Navigator.of(context).pop('ส่งคำขอสำเร็จ\nสถานะ: $status');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+        await showResultDialog(
+          context,
+          success: false,
+          title: 'ส่งคำขอไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
         );
       }
     } finally {

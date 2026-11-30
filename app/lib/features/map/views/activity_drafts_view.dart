@@ -1,10 +1,12 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
+import 'package:brr/features/map/models/activity_draft.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 import 'package:brr/features/map/views/activity_detail_view.dart';
 
@@ -21,7 +23,7 @@ class ActivityDraftsView extends StatefulWidget {
 }
 
 class _ActivityDraftsViewState extends State<ActivityDraftsView> {
-  late Future<List<Map<String, dynamic>>> _items = widget.vm.activityDrafts();
+  late Future<List<ActivityDraft>> _items = widget.vm.activityDrafts();
 
   void _reload() => setState(() {
     _items = widget.vm.activityDrafts();
@@ -41,38 +43,38 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
         '${d.minute.toString().padLeft(2, '0')}';
   }
 
-  Future<void> _confirmDelete(Map<String, dynamic> a) async {
+  Future<void> _confirmDelete(ActivityDraft a) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text(
           'ลบกิจกรรมนี้?',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
         ),
         content: const Text(
-          'รูปและรายละเอียดที่บันทึกไว้จะถูกลบออกจากเครื่อง',
-          style: TextStyle(fontSize: 17),
+          ' รูปและรายละเอียดที่บันทึกไว้'
+          'จะถูกลบออกจากเครื่อง',
+          style: TextStyle(fontSize: 19, height: 1.5),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('ยกเลิก', style: TextStyle(fontSize: 17)),
+            child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('ลบ', style: TextStyle(fontSize: 17)),
+            child: const Text('ลบ', style: TextStyle(fontSize: 18)),
           ),
         ],
       ),
     );
     if (ok != true) return;
-    await widget.vm.removeActivityDraft('${a['id']}');
+    await widget.vm.removeActivityDraft(a.id);
     if (mounted) {
       _reload();
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('ลบกิจกรรมแล้ว')));
+      showResultDialog(context, success: true, title: 'ลบกิจกรรมแล้ว');
     }
   }
 
@@ -80,41 +82,35 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
 
   /// นำส่งร่างขึ้นระบบ — สำเร็จไปแท็บ "ส่งสำเร็จ" / พลาดไป
   /// "ส่งไม่สำเร็จ" (endpoint ยังไม่มี → ตก failed ซื่อสัตย์)
-  Future<void> _submit(Map<String, dynamic> a) async {
-    final id = '${a['id']}';
+  Future<void> _submit(ActivityDraft a) async {
+    final id = a.id;
     setState(() => _sendingId = id);
     try {
       final queued = await widget.vm.submitActivity(a);
       if (!mounted) return;
       _reload();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            queued
-                ? 'ออฟไลน์อยู่ — บันทึกไว้ส่งอัตโนมัติเมื่อออนไลน์'
-                : 'นำส่งกิจกรรมสำเร็จ',
-          ),
-        ),
+      await showResultDialog(
+        context,
+        success: true,
+        title: queued ? 'ออฟไลน์อยู่' : 'นำส่งกิจกรรมสำเร็จ',
+        message: queued ? 'บันทึกไว้ส่งอัตโนมัติเมื่อออนไลน์' : null,
       );
     } catch (e) {
       if (!mounted) return;
       _reload();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'นำส่งไม่สำเร็จ — '
-            '${'$e'.replaceFirst('Exception: ', '')}',
-          ),
-        ),
+      await showResultDialog(
+        context,
+        success: false,
+        title: 'นำส่งไม่สำเร็จ',
+        message: '$e'.replaceFirst('Exception: ', ''),
       );
     } finally {
       if (mounted) setState(() => _sendingId = null);
     }
   }
 
-  Widget _thumb(Map<String, dynamic> a) {
-    final rawPhotos = a['photos'];
-    final photos = rawPhotos is List ? rawPhotos : const [];
+  Widget _thumb(ActivityDraft a) {
+    final photos = a.photos;
     if (photos.isEmpty) {
       return Container(
         width: 76,
@@ -128,8 +124,8 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
-      child: Image.file(
-        File('${photos.first}'),
+      child: appFileImage(
+        photos.first,
         width: 76,
         height: 76,
         cacheWidth: 152,
@@ -169,7 +165,7 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
 
   /// ปุ่มแก้ไข — เด้งหน้าบันทึกกิจกรรมพร้อม prefill จากร่าง
   /// บันทึกแล้ว reload list (รายการเดิมถูกเขียนทับด้วย id เดิม)
-  Future<void> _openEdit(int no, Map<String, dynamic> a) async {
+  Future<void> _openEdit(int no, ActivityDraft a) async {
     final msg = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) => ActivityDetailView(
@@ -183,22 +179,22 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
     if (!mounted) return;
     _reload();
     if (msg != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      final i = msg.indexOf('\n');
+      showResultDialog(
+        context,
+        success: true,
+        title: i < 0 ? msg : msg.substring(0, i),
+        message: i < 0 ? null : msg.substring(i + 1),
+      );
     }
   }
 
-  Widget _card(int no, Map<String, dynamic> a) {
-    final pending = a['detailPending'] == true;
-    final rawPhotos = a['photos'];
-    final photos = rawPhotos is List ? rawPhotos : const [];
+  Widget _card(int no, ActivityDraft a) {
+    final pending = a.detailPending;
     // รายการที่ส่งจากเครื่อง/อุปกรณ์อื่นไม่มีไฟล์ในเครื่อง — แสดง
     // จำนวนจาก photoCount ที่ server เก็บไว้ตอนนำส่งแทน
-    final photoCount = photos.isNotEmpty
-        ? photos.length
-        : a['photoCount'] is int
-        ? a['photoCount'] as int
-        : 0;
-    final sent = '${a['submitStatus'] ?? 'pending'}' == 'sent';
+    final photoCount = a.photoCount;
+    final sent = a.isSent;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
@@ -235,14 +231,14 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
                     const SizedBox(height: 8),
                     Text(
                       'รูป $photoCount ใบ'
-                      '${a['plantedAt'] != null ? '  •  ปลูก ${_fmtThai('${a['plantedAt']}')}' : ''}',
+                      '${a.plantedAt != null ? '  •  ปลูก ${_fmtThai(a.plantedAt)}' : ''}',
                       style: const TextStyle(
                         fontSize: 14,
                         color: Colors.black54,
                       ),
                     ),
                     Text(
-                      'บันทึกเมื่อ ${_fmtThaiTime('${a['createdAt']}')}',
+                      'บันทึกเมื่อ ${_fmtThaiTime(a.createdAt)}',
                       style: const TextStyle(
                         fontSize: 14,
                         color: Colors.black54,
@@ -272,7 +268,7 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
               ),
               if (!sent) ...[
                 const SizedBox(width: 8),
-                _sendingId == '${a['id']}'
+                _sendingId == a.id
                     ? const Expanded(
                         child: Center(
                           child: SizedBox(
@@ -344,7 +340,7 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
         ),
       ],
     ),
-    body: FutureBuilder<List<Map<String, dynamic>>>(
+    body: FutureBuilder<List<ActivityDraft>>(
       future: _items,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
@@ -352,21 +348,19 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
         }
         final items = snap.data ?? const [];
         // แบ่งตามสถานะการส่ง — รายการเก่าไม่มี field นับเป็น
-        // "รอส่งขึ้นระบบ"; 'queued' = เน็ตหลุดตอนส่ง รอ flush
+        // "รอส่งขึ้นระบบ"; 'queued'  = เน็ตหลุดตอนส่ง รอ flush
         // อัตโนมัติเมื่อ connectivity กลับ (flushQueuedActivities)
         final pending = [
           for (final a in items)
-            if ('${a['submitStatus'] ?? 'pending'}' == 'pending' ||
-                a['submitStatus'] == 'queued')
-              a,
+            if (a.isPending || a.isQueued) a,
         ];
         final failed = [
           for (final a in items)
-            if (a['submitStatus'] == 'failed') a,
+            if (a.isFailed) a,
         ];
         final sent = [
           for (final a in items)
-            if (a['submitStatus'] == 'sent') a,
+            if (a.isSent) a,
         ];
         return DefaultTabController(
           length: 3,
@@ -404,7 +398,7 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
     ),
   );
 
-  Widget _list(List<Map<String, dynamic>> items) {
+  Widget _list(List<ActivityDraft> items) {
     if (items.isEmpty) {
       return const Center(
         child: Text(

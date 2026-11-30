@@ -1,12 +1,14 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:provider/provider.dart';
 
+import 'package:brr/features/auth/models/user_profile.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
 import 'package:brr/core/services/api_client.dart';
+import 'package:brr/core/utils/fuzzy_search.dart';
 import 'package:brr/features/map/data/location_service.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
 import 'package:brr/features/map/viewmodels/drafts_viewmodel.dart';
@@ -47,26 +49,6 @@ class MapViewModel extends ChangeNotifier {
       _loading = false;
     }
   }
-
-  /// สร้าง VM หยิบ ApiClient จาก Provider ที่ root — view ไม่ต้อง
-  /// ถือ type ของชั้น data (ApiClient) ส่งต่อเอง (MVVM)
-  factory MapViewModel.forContext(
-    BuildContext context, {
-    ParcelService? service,
-    LocationService? location,
-    bool canDrawManually = true,
-    List<Parcel>? initialParcels,
-    Set<String?>? yearAllowlist,
-    bool initialCoverageComplete = false,
-  }) => MapViewModel(
-    api: context.read<ApiClient>(),
-    service: service,
-    location: location,
-    canDrawManually: canDrawManually,
-    initialParcels: initialParcels,
-    yearAllowlist: yearAllowlist,
-    initialCoverageComplete: initialCoverageComplete,
-  );
 
   final ParcelService _service;
   final LocationService _location;
@@ -147,15 +129,16 @@ class MapViewModel extends ChangeNotifier {
   String get searchQuery => _searchQuery;
 
   /// ค้นหาใน ชื่อแปลง/#เลขแปลง/เจ้าของ/รหัส-ชื่อชาวไร่/รูท
-  /// (ครอบชุดเดียวกับ `search` ของ backend)
+  /// (ครอบชุดเดียวกับ `search` ของ backend) — looseContains
+  /// ทนช่องว่าง+หลายคำ ตัวเดียวกับช่องค้นอื่นทั้งแอป
   bool _matchesSearch(Parcel p) {
-    final q = _searchQuery.toLowerCase();
     final farmer = p.meta?['farmer'];
-    final hay =
-        '${p.name} ${p.owner ?? ''} ${p.meta?['farmerName'] ?? ''} '
-        '${p.meta?['farmerId'] ?? ''} ${p.meta?['rootNo'] ?? ''} '
-        '${farmer is Map ? '${farmer['username'] ?? ''} ${farmer['displayName'] ?? ''}' : ''}';
-    return hay.toLowerCase().contains(q);
+    return looseContains(
+      '${p.name} ${p.owner ?? ''} ${p.meta?.farmerName ?? ''} '
+      '${p.meta?.farmerId ?? ''} ${p.meta?.rootNo ?? ''} '
+      '${farmer is Map ? '${farmer['username'] ?? ''} ${farmer['displayName'] ?? ''}' : ''}',
+      _searchQuery,
+    );
   }
 
   /// ปีการผลิตที่มีในแปลงทั้งหมด — เรียงปีล่าสุดก่อน
@@ -188,15 +171,14 @@ class MapViewModel extends ChangeNotifier {
   /// fetchPlots ของ backend: ปลูกแล้ว = มี caneType,
   /// กลุ่มตัด/บำรุง = caneGroup มีคำ "ตัด"/"บำรุง"
   bool _matchesFilters(Parcel p) {
-    final meta = p.meta ?? const {};
+    final meta = p.meta ?? const ParcelMeta();
     if (_filterYears.isNotEmpty && !_filterYears.contains(p.productionYear)) {
       return false;
     }
-    if (_filterZones.isNotEmpty &&
-        !_filterZones.contains('${meta['zone'] ?? ''}')) {
+    if (_filterZones.isNotEmpty && !_filterZones.contains(meta.zone ?? '')) {
       return false;
     }
-    final caneType = '${meta['caneType'] ?? ''}';
+    final caneType = meta.caneType ?? '';
     if (_filterCaneTypes.isNotEmpty && !_filterCaneTypes.contains(caneType)) {
       return false;
     }
@@ -205,7 +187,7 @@ class MapViewModel extends ChangeNotifier {
       return false;
     }
     if (_filterCutGroups.isNotEmpty || _filterMaintainGroups.isNotEmpty) {
-      final group = '${meta['caneGroup'] ?? ''}';
+      final group = meta.caneGroup ?? '';
       if (!(_filterCutGroups.contains(group) ||
           _filterMaintainGroups.contains(group))) {
         return false;
@@ -227,7 +209,7 @@ class MapViewModel extends ChangeNotifier {
   List<String> _metaOptions(String key, {String? contains}) {
     final out = <String>{
       for (final p in _parcels)
-        if (!p.isDraft && '${p.meta?[key] ?? ''}'.isNotEmpty) '${p.meta![key]}',
+        if (!p.isDraft && p.meta?.str(key) != null) p.meta!.str(key)!,
     };
     final list = out.toList()..sort();
     return contains == null
@@ -281,9 +263,33 @@ class MapViewModel extends ChangeNotifier {
   /// filter เปลี่ยนจริง (GPS fix ตอนเดินวัดไม่ต้อง filter 30k ซ้ำทุกเฟรม)
   List<Parcel>? _renderCache;
 
+  /// ชุดที่คำนวณล่าสุด (ไม่ถูก invalidate ล้าง) — ใช้เทียบผลรอบใหม่:
+  /// เนื้อหา parcel instance เดิมเป๊ะ → คืน list เดิม ทำให้ _polygons
+  /// ของ view ผ่าน identical() ไม่ต้องสร้าง Polygon พันตัวแล้วส่งข้าม
+  /// platform channel ทุก camera idle (ต้นตอ ANR บนเครื่องอ่อน)
+  List<Parcel>? _lastComputed;
+
   void _invalidateRender() => _renderCache = null;
 
   List<Parcel> get renderableParcels => _renderCache ??= _computeRenderable();
+
+  /// เนื้อหาเท่าชุดเดิม (parcel instance เดิมเป๊ะตามลำดับ) → คืน
+  /// list instance เดิม — polygon set ฝั่ง view cache-hit ไม่
+  /// rebuild (กัน platform-channel churn ทุก camera idle)
+  List<Parcel> _memo(List<Parcel> out) {
+    final prev = _lastComputed;
+    if (prev != null && prev.length == out.length) {
+      var same = true;
+      for (var i = 0; i < out.length; i++) {
+        if (!identical(prev[i], out[i])) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return prev;
+    }
+    return _lastComputed = out;
+  }
 
   List<Parcel> _computeRenderable() {
     final vis = visibleParcels;
@@ -294,7 +300,7 @@ class MapViewModel extends ChangeNotifier {
             for (final p in vis)
               if (p.isDraft || p.intersectsBox(vb.w, vb.s, vb.e, vb.n)) p,
           ];
-    if (inView.length <= _maxRenderedParcels) return inView;
+    if (inView.length <= _maxRenderedParcels) return _memo(inView);
     final drafts = inView.where((p) => p.isDraft).toList();
     final rest = inView.where((p) => !p.isDraft).toList();
     if (vb != null) {
@@ -311,19 +317,144 @@ class MapViewModel extends ChangeNotifier {
 
       rest.sort((a, b) => d2(a).compareTo(d2(b)));
     }
-    return [...drafts, ...rest.take(_maxRenderedParcels)];
+    return _memo([...drafts, ...rest.take(_maxRenderedParcels)]);
   }
 
   void setSearchQuery(String q) {
     final t = q.trim();
     if (t == _searchQuery) return;
     _searchQuery = t;
+    // หน่วงแล้วถาม backend ทุกครั้งที่พิมพ์ — suggestion จะเห็น
+    // แปลงที่ยังไม่โหลดเข้า viewport ด้วย; พิกัด lat,lng ไม่ถาม
+    _remoteSearchTimer?.cancel();
+    _remoteSuggestions = const [];
+    if (t.isNotEmpty && _parseCoord(t) == null) {
+      _remoteSearching = true;
+      _remoteSearchTimer = Timer(
+        const Duration(milliseconds: 450),
+        () => unawaited(_fetchRemoteSuggestions(t)),
+      );
+    } else {
+      _remoteSearching = false;
+    }
     _invalidateRender();
     _safeNotify();
   }
 
-  /// dropdown แนะนำใต้ช่องค้นหา — แปลงที่ match 8 รายการแรก
-  /// (ไม่รวม draft ในเครื่อง)
+  /// ผลค้นจาก backend ตอนพิมพ์อยู่ (debounce) — แยกจาก _parcels;
+  /// ตัด id ที่มีในเครื่องแล้วออก ผู้ใช้เลือกเมื่อไรค่อย merge ผ่าน
+  /// [adoptSearchResult]
+  List<Parcel> _remoteSuggestions = const [];
+  bool _remoteSearching = false;
+  Timer? _remoteSearchTimer;
+
+  /// true ระหว่างรอผลค้นจาก backend — dropdown แสดงแถวโหลด
+  bool get remoteSearching => _remoteSearching;
+
+  Future<void> _fetchRemoteSuggestions(String q) async {
+    // ผู้ใช้พิมพ์ต่อ/ล้างช่องระหว่างรอ — ผลเก่าทิ้ง
+    void apply(List<Parcel> found) {
+      if (q != _searchQuery || _disposed) return;
+      final localIds = {for (final p in _parcels) p.id};
+      _remoteSuggestions = [
+        for (final p in found)
+          if (!localIds.contains(p.id)) p,
+      ];
+      _safeNotify();
+    }
+
+    try {
+      // onPartial โชว์ผลคำตัดช่องว่างก่อนไม่ต้องรอ query ทีละคำ
+      final found = await _service.searchParcels(q, onPartial: apply);
+      if (q != _searchQuery || _disposed) return;
+      apply(found);
+    } catch (_) {
+      // เน็ตล่ม — เงียบไว้ เหลือผลจากของในเครื่องอย่างเดียว
+    }
+    if (q != _searchQuery || _disposed) return;
+    _remoteSearching = false;
+    _safeNotify();
+  }
+
+  /// แปลงที่เลือกจากผลค้น backend — ผสมเข้าแผนที่ให้วาด+แตะได้
+  /// ทันที (เข้า _fresh = ข้าม yearAllowlist/ตัวกรองเพราะผู้ใช้
+  /// ขอหาแปลงนี้ตรงๆ)
+  void adoptSearchResult(Parcel p) {
+    if (!_parcels.any((x) => x.id == p.id)) {
+      _parcels = [..._parcels, p];
+    }
+    _fresh[p.id] = p;
+    _freshIds.add(p.id);
+    _invalidateRender();
+    _safeNotify();
+  }
+
+  /// ประวัติคำค้นล่าสุด (เก็บในเครื่อง) — โชว์ตอนช่องค้นหาว่าง
+  List<String> _searchHistory = const [];
+  List<String> get searchHistory => _searchHistory;
+
+  /// โหลดประวัติจากเครื่องครั้งแรก — เรียกตอนเปิดแผนที่
+  Future<void> loadSearchHistory() async {
+    _searchHistory = await _service.loadSearchHistory();
+  }
+
+  /// กล้องล่าสุดที่ผู้ใช้ดูอยู่ — view จำไว้ตอนเลื่อนเสร็จ/ปิดหน้า
+  /// เปิดรอบหน้ากลับจุดเดิม; null = ยังไม่เคยจำ → auto-locate เดิม
+  Future<({double lat, double lng, double zoom})?> loadLastCamera() =>
+      _service.loadLastCamera();
+
+  /// จำกล้อง — fire-and-forget จาก onCameraIdle/dispose ของ view
+  void saveLastCamera(double lat, double lng, double zoom) {
+    unawaited(_service.saveLastCamera(lat, lng, zoom));
+  }
+
+  /// จำคำค้นที่ผู้ใช้ commit แล้ว (กดค้น/เลือก suggestion) —
+  /// fire-and-forget + อัปเดต list ใน VM ทันทีไม่ต้องรอ prefs
+  void recordSearch(String q) {
+    final t = q.trim();
+    if (t.isEmpty) return;
+    _searchHistory = [
+      t,
+      ..._searchHistory.where((x) => x != t),
+    ].take(5).toList();
+    unawaited(_service.pushSearchHistory(t));
+    _safeNotify();
+  }
+
+  /// ลบคำค้นเดียวจากประวัติ (ปุ่ม × ข้างรายการ)
+  void removeSearchHistoryItem(String q) {
+    _searchHistory = _searchHistory.where((x) => x != q).toList();
+    unawaited(_service.removeSearchHistory(q));
+    _safeNotify();
+  }
+
+  /// พิกัดจากช่องค้นหา — parse "lat,lng" / "lat lng" (ตัวเลข
+  /// 2 ค่า); null = ไม่ใช่พิกัด → ค้นหาข้อความตามปกติ
+  LatLng? get coordQuery => _parseCoord(_searchQuery);
+
+  static LatLng? _parseCoord(String q) {
+    final m = RegExp(
+      r'^\s*(-?\d{1,2}(?:\.\d+)?)[,\s]+(-?\d{1,3}(?:\.\d+)?)\s*$',
+    ).firstMatch(q);
+    if (m == null) return null;
+    final lat = double.tryParse(m.group(1)!);
+    final lng = double.tryParse(m.group(2)!);
+    if (lat == null || lng == null) return null;
+    if (lat.abs() > 90 || lng.abs() > 180) return null;
+    return LatLng(lat, lng);
+  }
+
+  /// แปลงที่ครอบจุดพิกัด — ใช้ตอนค้นหาด้วยพิกัด (ไม่นับ
+  /// draft ในเครื่อง — ขอบร่างยังไม่ใช่แปลงจริงบน server)
+  Parcel? parcelAt(LatLng point) {
+    for (final p in _parcels) {
+      if (!p.isDraft && p.containsPoint(point)) return p;
+    }
+    return null;
+  }
+
+  /// dropdown แนะนำใต้ช่องค้นหา — แปลงที่ match ในเครื่องก่อน
+  /// (ไม่รวม draft) แล้วต่อด้วยผลจาก backend ที่เครื่องไม่มี
   List<Parcel> get searchSuggestions {
     if (_searchQuery.isEmpty) return const [];
     final out = <Parcel>[];
@@ -331,7 +462,36 @@ class MapViewModel extends ChangeNotifier {
       if (!p.isDraft && _matchesSearch(p)) out.add(p);
       if (out.length >= 8) break;
     }
+    for (final p in _remoteSuggestions) {
+      if (out.length >= 12) break;
+      if (out.any((x) => x.id == p.id)) continue;
+      out.add(p);
+    }
     return out;
+  }
+
+  /// ค้นจาก backend ทั้งฐานข้อมูล (ชื่อ/เลขแปลง/รูท/รหัส/ชาวไร่) —
+  /// เรียกตอนกดค้น: ผลที่เจอเข้า _fresh เพื่อวาดได้แม้ปีไม่อยู่ใน
+  /// yearAllowlist/ไม่ตรงตัวกรอง (ผู้ใช้ขอหาแปลงนี้ตรงๆ); คืน
+  /// list ให้ view บินกล้องไปหา — ออฟไลน์/ไม่เจอ → list ว่าง
+  /// (caller fallback ของเดิมในเครื่อง)
+  Future<List<Parcel>> searchRemote() async {
+    if (_searchQuery.isEmpty || coordQuery != null) return const [];
+    try {
+      final found = await _service.searchParcels(_searchQuery);
+      if (found.isEmpty) return const [];
+      final known = {for (final p in _parcels) p.id};
+      for (final p in found) {
+        if (!known.contains(p.id)) _parcels = [..._parcels, p];
+        _fresh[p.id] = p;
+        _freshIds.add(p.id);
+      }
+      _invalidateRender();
+      _safeNotify();
+      return found;
+    } catch (_) {
+      return const [];
+    }
   }
 
   /// Viewport refetch in progress — drives the thin top progress bar.
@@ -388,19 +548,39 @@ class MapViewModel extends ChangeNotifier {
     double north, {
     bool force = false,
   }) async {
+    // getVisibleRegion บน web/ซูมออกไกลอาจคืน lng เกิน ±180 หรือ
+    // west > east (bounds ข้ามเส้น antimeridian) — backend ตอบ 400
+    // "กรอบแผนที่ไม่ถูกต้อง" เลย clamp ก่อน; wrap → เหมา longitude
+    // เต็มโลก (แปลงมีแค่ในไทยอยู่แล้ว ผลค้นหาไม่ต่าง)
+    west = west.clamp(-180.0, 180.0);
+    east = east.clamp(-180.0, 180.0);
+    south = south.clamp(-90.0, 90.0);
+    north = north.clamp(-90.0, 90.0);
+    if (west >= east) {
+      west = -180;
+      east = 180;
+    }
+    if (south >= north) return; // กรอบ degenerate — ไม่มีอะไรให้โหลด
     final b = (w: west, s: south, e: east, n: north);
     // อัพเดทกรอบมองเสมอ — renderableParcels คัด polygon ตามกรอบนี้
     final moved = _viewBox != b;
     _viewBox = b;
     if (moved) _invalidateRender();
     final cov = _coverage;
-    if (_loadingViewport ||
-        (!force &&
-            cov != null &&
-            b.w >= cov.w &&
-            b.s >= cov.s &&
-            b.e <= cov.e &&
-            b.n <= cov.n)) {
+    if (_loadingViewport) {
+      // fetch กรอบเก่าค้างอยู่ — จำกรอบล่าสุดไว้ ถ้าไม่ถูกคลุมจะ
+      // fetch ต่อท้ายหลังงานเดิมจบ (เดิมข้ามทิ้ง → กล้องหยุดที่
+      // กรอบใหม่แต่ไม่มี event อีก บริเวณนั้นไม่เคยถูกโหลด แผนที่ว่าง)
+      _pendingViewBox = b;
+      if (moved) _safeNotify();
+      return;
+    }
+    if (!force &&
+        cov != null &&
+        b.w >= cov.w &&
+        b.s >= cov.s &&
+        b.e <= cov.e &&
+        b.n <= cov.n) {
       if (moved) _safeNotify();
       return;
     }
@@ -441,7 +621,26 @@ class MapViewModel extends ChangeNotifier {
     }
     _loadingViewport = false;
     _safeNotify();
+    // มีกรอบใหม่ค้างระหว่าง fetch (ลากต่อขณะกำลังโหลด) — ถ้า
+    // coverage ล่าสุดไม่คลุมกรอบนั้น fetch ต่อทันที ไม่รอ event
+    final pending = _pendingViewBox;
+    _pendingViewBox = null;
+    if (pending != null) {
+      final cov = _coverage;
+      final covered = cov != null &&
+          pending.w >= cov.w &&
+          pending.s >= cov.s &&
+          pending.e <= cov.e &&
+          pending.n <= cov.n;
+      if (!covered) {
+        unawaited(loadViewport(pending.w, pending.s, pending.e, pending.n));
+      }
+    }
   }
+
+  /// กรอบที่ข้ามไว้ขณะ fetch กรอบก่อนยังไม่จบ — เก็บตัวล่าสุดตัวเดียว
+  /// พอ (กรอบกลางๆ ที่ผู้ใช้ผ่านไปแล้วไม่จำเป็น)
+  ({double w, double s, double e, double n})? _pendingViewBox;
 
   bool get loading => _loading;
   String? get error => _error;
@@ -465,14 +664,15 @@ class MapViewModel extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _posSub?.cancel();
+    _remoteSearchTimer?.cancel();
     super.dispose();
   }
 
   /// VM ของ flow ข้อมูลแปลง (info sheet → รายละเอียด → เมนูแก้ไข) —
-  /// สร้างต่อแปลงที่แตะ แชร์ service/token เดียวกัน; รับ context
-  /// ให้ VM ปลายทางอ่าน session user เอง (เติม recordedBy ตอนบันทึก)
-  ParcelDetailViewModel detailVmFor(BuildContext context, Parcel p) =>
-      ParcelDetailViewModel.forContext(context, parcel: p, service: _service);
+  /// สร้างต่อแปลงที่แตะ แชร์ service/token เดียวกัน; รับ session
+  /// user จาก caller (เติม recordedBy ตอนบันทึก)
+  ParcelDetailViewModel detailVmFor(UserProfile? user, Parcel p) =>
+      ParcelDetailViewModel(parcel: p, service: _service, user: user);
 
   /// VM ของหน้าดาวน์โหลด — แชร์ service เดียวกัน ไม่สร้างใหม่
   PlotDownloadViewModel createDownloadVm() => PlotDownloadViewModel(_service);
@@ -584,7 +784,10 @@ class MapViewModel extends ChangeNotifier {
   /// One-shot locate — view animates the camera to the result.
   Future<LatLng?> locate() async {
     _userPos = await _location.currentPosition();
-    if (_userPos != null) _safeNotify();
+    if (_userPos != null) {
+      _gpsAccuracy = _location.lastAccuracy;
+      _safeNotify();
+    }
     return _userPos;
   }
 
@@ -716,7 +919,6 @@ class MapViewModel extends ChangeNotifier {
     if (_draft.isNotEmpty) {
       const dist = Distance();
       final d = dist.as(LengthUnit.Meter, _draft.last, fix);
-      if (d < 2.5) return 'อยู่ใกล้จุดล่าสุดเกินไป — เดินออกไปอีก';
       // เกณฑ์เดียวกับ backend — จุดนี้ไกลเกินกว่าจะเดินถึงจากจุดก่อน
       // (3 ม./วิ) แปลว่าพิกัดกระโดด ไม่ใช่ตำแหน่งจริง
       if (_corners.isNotEmpty) {

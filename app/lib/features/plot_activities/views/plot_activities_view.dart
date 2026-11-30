@@ -1,22 +1,35 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
+import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:provider/provider.dart';
 
+import 'package:brr/app_di.dart';
+import 'package:brr/core/services/app_route_observer.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/utils/fuzzy_search.dart';
+import 'package:brr/core/utils/thai_date.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/core/widgets/skeleton.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
 import 'package:brr/features/map/models/sat_thumb.dart';
-import 'package:brr/features/map/viewmodels/map_viewmodel.dart';
 import 'package:brr/features/map/widgets/map_widgets.dart';
 import 'package:brr/features/map/widgets/parcel_outline.dart';
 import 'package:brr/features/map/widgets/satellite_thumb.dart';
+import 'package:brr/features/map/viewmodels/plot_download_viewmodel.dart';
 import 'package:brr/features/map/views/map_view.dart';
+import 'package:brr/features/map/views/plot_download_view.dart';
+import 'package:brr/features/map/views/web_map_kick_stub.dart'
+    if (dart.library.js_interop) 'package:brr/features/map/views/web_map_kick_web.dart';
 import 'package:brr/features/plot_activities/models/plot_list_item.dart';
 import 'package:brr/features/plot_activities/viewmodels/plot_activities_viewmodel.dart';
+
+part 'plot_activities_filters.dart';
+part 'plot_activities_interactions.dart';
+part 'plot_activities_widgets.dart';
 
 /// กิจกรรมแปลง — แผนที่ย่อ 1/3 จอ + การ์ดรายละเอียดแปลงทีละ 30
 /// + ฟิลเตอร์จาก backend (ปีการผลิต/เขต/ประเภทอ้อย/สถานะปลูก/กลุ่ม)
@@ -25,8 +38,8 @@ class PlotActivitiesView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ChangeNotifierProvider(
-    // VM หยิบ ApiClient จาก Provider root เอง (forContext)
-    create: (ctx) => PlotActivitiesViewModel.forContext(ctx),
+    // DI ผ่าน app_di — VM ไม่เห็น BuildContext
+    create: createPlotActivitiesViewModel,
     child: const _Body(),
   );
 }
@@ -38,648 +51,65 @@ class _Body extends StatefulWidget {
   State<_Body> createState() => _BodyState();
 }
 
-class _BodyState extends State<_Body> {
+class _BodyState extends State<_Body> with RouteAware {
   GoogleMapController? _mapCtrl;
   final _listCtrl = ScrollController();
   final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
   List<PlotListItem>? _fittedItems;
   String? _lastFocusedId;
   MapType _mapType = MapType.satellite;
   bool _locating = false;
+  bool _downloading = false;
+
   CameraPosition _miniCam = const CameraPosition(
     target: LatLng(15.2, 103.1),
     zoom: 10,
   );
 
-  static const _mapTypes = {
-    'แผนที่': MapType.normal,
-    'ดาวเทียม': MapType.satellite,
-  };
-  static const _mapTypeAssets = {
-    'แผนที่': 'assets/images/maptype_normal.png',
-    'ดาวเทียม': 'assets/images/maptype_satellite.jpg',
-  };
+  /// setState ผ่าน method ธรรมดา — part files เรียก setState ตรงๆ
+  /// ไม่ได้ (protected member ข้าม extension boundary)
+  void _rebuild(VoidCallback fn) => setState(fn);
 
-  Marker _plotMarker(PlotActivitiesViewModel vm, PlotListItem p) => Marker(
-    markerId: MarkerId(p.id),
-    position: LatLng(p.centerLat!, p.centerLng!),
-    icon: vm.selectedId == p.id
-        ? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueYellow)
-        : BitmapDescriptor.defaultMarker,
-    infoWindow: InfoWindow(title: p.name),
-    onTap: () {
-      // แตะหมุด = เลือกแปลงเหมือนแตะการ์ด —
-      // reset guard ให้ซูมใหม่ได้แม้แปลงเดิม
-      _lastFocusedId = null;
-      vm.select(p.id);
-    },
-  );
+  /// Route อื่น (sheet/dialog/หน้า push) กำลังทับ mini-map — ตัด
+  /// pointer-events ของ platform view เพื่อ DOM event ไม่ทะลุลง
+  /// map div (web: ลาก sheet แล้วแผนที่เลื่อนตาม)
+  bool _routeCovered = false;
 
-  /// หมุดทุกแปลงแบบเดี่ยว — เคยลอง cluster แต่ผู้ใช้บอก
-  /// ใช้ยาก คืนเป็นแสดงทุกหมุดเหมือนเดิม
-  Set<Marker> _miniMarkers(PlotActivitiesViewModel vm) => {
-    for (final p in vm.items)
-      if (p.centerLat != null && p.centerLng != null) _plotMarker(vm, p),
-  };
-
-  void _resetNorth() => _mapCtrl?.animateCamera(
-    CameraUpdate.newCameraPosition(
-      CameraPosition(target: _miniCam.target, zoom: _miniCam.zoom),
-    ),
-  );
-
-  /// sheet เลือกประเภทแผนที่ — สไตล์เดียวกับหน้าวัดพื้นที่
-  void _pickMapType() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.black26,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'ประเภทแผนที่',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  for (final e in _mapTypes.entries)
-                    MapTypeThumb(
-                      label: e.key,
-                      asset: _mapTypeAssets[e.key]!,
-                      selected: _mapType == e.value,
-                      onTap: () {
-                        setState(() => _mapType = e.value);
-                        Navigator.of(sheetContext).pop();
-                      },
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  @override
+  void initState() {
+    super.initState();
+    // rebuild ให้ปุ่ม × โผล่ตอนโฟกัสช่องค้น (แม้ยังไม่พิมพ์)
+    _searchFocus.addListener(() => setState(() {}));
   }
 
-  /// เลือกการ์ด → กล้องแผนที่ย่อบินไปหาแปลงนั้น — มี polygon
-  /// ให้ fit bounds เห็นทั้งแปลง ไม่งั้นซูมเข้ากลางแปลง
-  void _maybeFocusSelected(PlotActivitiesViewModel vm) {
-    final sel = vm.selected;
-    if (sel == null ||
-        sel.centerLat == null ||
-        sel.centerLng == null ||
-        _lastFocusedId == sel.id) {
-      return;
-    }
-    _lastFocusedId = sel.id;
-    final ctrl = _mapCtrl;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (ctrl == null || !mounted) return;
-      double minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
-      for (final p in sel.points) {
-        if (p.latitude < minLat) minLat = p.latitude;
-        if (p.latitude > maxLat) maxLat = p.latitude;
-        if (p.longitude < minLng) minLng = p.longitude;
-        if (p.longitude > maxLng) maxLng = p.longitude;
-      }
-      if (sel.points.length >= 3) {
-        ctrl.animateCamera(
-          CameraUpdate.newLatLngBounds(
-            LatLngBounds(
-              southwest: LatLng(minLat, minLng),
-              northeast: LatLng(maxLat, maxLng),
-            ),
-            48, // padding รอบ polygon (px)
-          ),
-        );
-      } else {
-        ctrl.animateCamera(
-          CameraUpdate.newLatLngZoom(
-            LatLng(sel.centerLat!, sel.centerLng!),
-            17,
-          ),
-        );
-      }
-      // การ์ดแปลงที่เลือกถูกย้ายขึ้นอันแรก — เลื่อน list ขึ้นให้เห็น
-      if (_listCtrl.hasClients && _listCtrl.offset > 0) {
-        _listCtrl.animateTo(
-          0,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
-    });
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) appRouteObserver.subscribe(this, route);
+  }
+
+  @override
+  void didPushNext() {
+    _routeCovered = true;
+    setMapPointerEvents(false);
+  }
+
+  @override
+  void didPopNext() {
+    _routeCovered = false;
+    setMapPointerEvents(true);
   }
 
   @override
   void dispose() {
+    appRouteObserver.unsubscribe(this);
+    if (_routeCovered) setMapPointerEvents(true);
     _listCtrl.dispose();
     _searchCtrl.dispose();
+    _searchFocus.dispose();
     super.dispose();
-  }
-
-  /// ปรับกล้องให้เห็นแปลงที่โหลดมาทั้งหมด — refit เมื่อชุด items เปลี่ยน
-  void _maybeFit(PlotActivitiesViewModel vm) {
-    if (_mapCtrl == null ||
-        vm.items.isEmpty ||
-        identical(_fittedItems, vm.items)) {
-      return;
-    }
-    _fittedItems = vm.items;
-    final ctrl = _mapCtrl;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (ctrl == null || !mounted) return;
-      double minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
-      var n = 0;
-      for (final p in vm.items) {
-        final lat = p.centerLat;
-        final lng = p.centerLng;
-        if (lat == null || lng == null) continue;
-        n++;
-        if (lat < minLat) minLat = lat;
-        if (lat > maxLat) maxLat = lat;
-        if (lng < minLng) minLng = lng;
-        if (lng > maxLng) maxLng = lng;
-      }
-      if (n == 0) return;
-      const pad = 0.005; // ~500 ม. กันจุดเดียว zoom ลึกเกิน
-      ctrl.animateCamera(
-        CameraUpdate.newLatLngBounds(
-          LatLngBounds(
-            southwest: LatLng(minLat - pad, minLng - pad),
-            northeast: LatLng(maxLat + pad, maxLng + pad),
-          ),
-          30,
-        ),
-      );
-    });
-  }
-
-  /// ปุ่มโฟกัส — บินกล้องไปตำแหน่งผู้ใช้ปัจจุบัน (GPS)
-  Future<void> _locateMe(PlotActivitiesViewModel vm) async {
-    if (_locating) return;
-    setState(() => _locating = true);
-    try {
-      final pos = await vm.currentPosition();
-      if (!mounted) return;
-      if (pos == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('ไม่พบตำแหน่งปัจจุบัน — เปิด GPS แล้วลองใหม่'),
-          ),
-        );
-        return;
-      }
-      _mapCtrl?.animateCamera(
-        CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 16),
-      );
-    } finally {
-      if (mounted) setState(() => _locating = false);
-    }
-  }
-
-  /// ปุ่ม "แสดงผลบนแผนที่" → MapView เต็มจอโหมดแผนที่แปลง
-  /// (ไม่เด้งหน้าดาวน์โหลดซ้ำ; ฟิลเตอร์ปีส่งต่อให้ viewport fetch ด้วย)
-  void _openFullMap(PlotActivitiesViewModel vm) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => MapView(
-          parcelBrowser: true,
-          autoPromptDownload: false,
-          createViewModel: () => MapViewModel.forContext(
-            context,
-            canDrawManually: false,
-            yearAllowlist: vm.years.isEmpty ? null : {...vm.years},
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// ปุ่ม "เลือก" บนการ์ด — mark การ์ดไว้ + เด้งไปแผนที่เต็มจอบินไป
-  /// แปลงนั้นและแสดง sheet ข้อมูลแปลงทันที (polygon แปลงถูก seed
-  /// เข้าแผนที่ด้วย เห็นขอบแปลงแม้ยังไม่ได้ดาวน์โหลดชุดนั้น)
-  void _openParcelMap(PlotListItem item, PlotActivitiesViewModel vm) {
-    if (vm.selectedId != item.id) vm.select(item.id);
-    final parcel = Parcel(
-      id: item.id,
-      name: item.name,
-      owner: item.farmerName,
-      productionYear: item.productionYear,
-      points: item.points,
-      centerOverride: item.centerLat != null && item.centerLng != null
-          ? ll.LatLng(item.centerLat!, item.centerLng!)
-          : null,
-      meta: {
-        if (item.sequenceNo != null) 'sequenceNo': item.sequenceNo,
-        if (item.rootNo != null) 'rootNo': item.rootNo,
-        if (item.village != null) 'village': item.village,
-        if (item.subdistrict != null) 'subdistrict': item.subdistrict,
-        if (item.district != null) 'district': item.district,
-        if (item.province != null) 'province': item.province,
-        if (item.caneType != null) 'caneType': item.caneType,
-        if (item.caneVariety != null) 'caneVariety': item.caneVariety,
-        if (item.caneGroup != null) 'caneGroup': item.caneGroup,
-        if (item.zone != null) 'zone': item.zone,
-      },
-    );
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => MapView(
-          parcelBrowser: true,
-          autoPromptDownload: false,
-          focusParcel: parcel,
-          createViewModel: () => MapViewModel.forContext(
-            context,
-            canDrawManually: false,
-            initialParcels: [parcel],
-            yearAllowlist: vm.years.isEmpty ? null : {...vm.years},
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openFilters(PlotActivitiesViewModel vm) {
-    // snapshot ค่าปัจจุบันเป็น Set — apply ทีเดียวตอนกด "ใช้ตัวกรอง"
-    var years = {...vm.years};
-    var zones = {...vm.zones};
-    var caneTypes = {...vm.caneTypes};
-    var planted = {...vm.planted};
-    var groupKinds = {...vm.groupKinds};
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Iconsax.setting_4, color: AppColors.green),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'ตัวกรองแปลง',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => setS(() {
-                        years.clear();
-                        zones.clear();
-                        caneTypes.clear();
-                        planted.clear();
-                        groupKinds.clear();
-                      }),
-                      child: const Text('ล้างทั้งหมด'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                // null = "ไม่มีปีการผลิต" — backend รองรับ nullYear
-                // ทำให้หาแปลงที่ยังไม่ระบุปีได้ (เดิมเลือกไม่ได้เลย)
-                _filterMulti<String?>(
-                  label: 'ปีการผลิต',
-                  icon: Icons.calendar_today,
-                  selected: years,
-                  options: {
-                    null: 'ไม่มีปีการผลิต',
-                    for (final y in vm.yearOptions) y: y,
-                  },
-                  onChanged: (s) => setS(() {}),
-                ),
-                const SizedBox(height: 12),
-                _filterMulti<String>(
-                  label: 'เขต',
-                  icon: Iconsax.location,
-                  selected: zones,
-                  options: {for (final z in vm.zoneOptions) z: z},
-                  onChanged: (s) => setS(() {}),
-                ),
-                const SizedBox(height: 12),
-                _filterMulti<String>(
-                  label: 'ประเภทของอ้อย',
-                  icon: Iconsax.hierarchy,
-                  selected: caneTypes,
-                  options: {for (final t in vm.caneTypeOptions) t: t},
-                  onChanged: (s) => setS(() {}),
-                ),
-                const SizedBox(height: 12),
-                _filterMulti<bool>(
-                  label: 'สถานะการปลูก',
-                  icon: Iconsax.tree,
-                  selected: planted,
-                  options: const {true: 'ปลูกแล้ว', false: 'ยังไม่ปลูก'},
-                  onChanged: (s) => setS(() {}),
-                ),
-                const SizedBox(height: 12),
-                _filterMulti<String>(
-                  label: 'กลุ่มงาน',
-                  icon: Iconsax.people,
-                  selected: groupKinds,
-                  options: const {
-                    'harvest': 'กลุ่มตัด',
-                    'maintain': 'กลุ่มบำรุง',
-                  },
-                  onChanged: (s) => setS(() {}),
-                ),
-                const SizedBox(height: 20),
-                FilledButton(
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    vm.applyFilters(
-                      years: years,
-                      zones: zones,
-                      caneTypes: caneTypes,
-                      planted: planted,
-                      groupKinds: groupKinds,
-                    );
-                  },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.green,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  child: const Text('ใช้ตัวกรอง'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// ช่องเลือกฟิลเตอร์ — สไตล์เดียวกับการ์ดฟิลด์ในหน้าบันทึกการวัด:
-  /// การ์ดขาว (icon+label หัวการ์ด) + กล่องเทาด้านในแสดงค่า
-  Widget _filterMulti<T>({
-    required String label,
-    required IconData icon,
-    required Set<T> selected,
-    required Map<T, String> options,
-    required ValueChanged<Set<T>> onChanged,
-  }) {
-    final display = selected.isEmpty
-        ? 'ทั้งหมด'
-        : selected.length == 1
-        ? (options[selected.first] ?? 'ทั้งหมด')
-        : 'เลือกแล้ว ${selected.length}';
-    final active = selected.isNotEmpty;
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => _pickMulti<T>(
-        label: label,
-        selected: selected,
-        options: options,
-        onChanged: onChanged,
-      ),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: active ? AppColors.green : Colors.black26,
-            width: active ? 1.5 : 1,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 22, color: AppColors.green),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.black87,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.black12),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      display,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 17,
-                        color: active ? null : Colors.black45,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    Iconsax.arrow_circle_down,
-                    size: 28,
-                    color: active ? AppColors.green : Colors.black87,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// ตัวเลือกเด้งเป็น popup กลางจอ — เลือกได้หลายค่า (toggle)
-  /// "ทั้งหมด" = ล้าง selection; กด "เสร็จ" หรือแตะพื้นหลังเพื่อปิด
-  void _pickMulti<T>({
-    required String label,
-    required Set<T> selected,
-    required Map<T, String> options,
-    required ValueChanged<Set<T>> onChanged,
-  }) {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        // query อยู่นอก StatefulBuilder — ไม่งั้นโดน reset ทุก rebuild
-        var query = '';
-        return StatefulBuilder(
-          builder: (ctx, setSheet) {
-            // ตรงก่อน — ไม่เจอค่อยหาคำใกล้เคียง (helper กลาง)
-            final filtered = fuzzySearch(
-              options.entries,
-              query,
-              (e) => e.value,
-            );
-            void toggle(T key) {
-              setSheet(() {
-                if (selected.contains(key)) {
-                  selected.remove(key);
-                } else {
-                  selected.add(key);
-                }
-              });
-              onChanged(selected); // อัปเดตข้อความบนช่องใน filter sheet
-            }
-
-            Widget tile(String text, bool on, VoidCallback onTap) => Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: onTap, // toggle เฉยๆ ไม่ปิด dialog
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 14,
-                  ),
-                  decoration: BoxDecoration(
-                    color: on ? const Color(0xFFE8F5E9) : Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: on ? AppColors.green : const Color(0xFFDDDDDD),
-                      width: on ? 1.5 : 1,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          text,
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: on ? FontWeight.w700 : FontWeight.w400,
-                            color: on ? AppColors.green : Colors.black87,
-                          ),
-                        ),
-                      ),
-                      if (on)
-                        const Icon(
-                          Iconsax.tick_circle,
-                          color: AppColors.green,
-                          size: 24,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-            return Dialog(
-              backgroundColor: Colors.white,
-              insetPadding: const EdgeInsets.symmetric(
-                horizontal: 24,
-                vertical: 24,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 480),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 14, 8, 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              label,
-                              style: const TextStyle(
-                                fontSize: 21,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            child: const Text(
-                              'เสร็จ',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
-                      child: TextField(
-                        textAlign: TextAlign.start,
-                        style: const TextStyle(fontSize: 18),
-                        onChanged: (q) => setSheet(() => query = q),
-                        decoration: InputDecoration(
-                          hintText: 'ค้นหา',
-                          hintStyle: const TextStyle(fontSize: 17),
-                          prefixIcon: const Icon(Iconsax.search_normal),
-                          isDense: true,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Flexible(
-                      child: ListView(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.only(top: 12),
-                        children: [
-                          tile('ทั้งหมด', selected.isEmpty, () {
-                            setSheet(() => selected.clear());
-                            onChanged(selected);
-                          }),
-                          for (final e in filtered)
-                            tile(
-                              e.value,
-                              selected.contains(e.key),
-                              () => toggle(e.key),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
   }
 
   @override
@@ -690,15 +120,27 @@ class _BodyState extends State<_Body> {
     // ไม่มี AppBar เขียว — แผนที่ย่อขึ้นไปชิดขอบบนของจอทับ status bar
     // เหมือนหน้าวัดพื้นที่ ปุ่ม back/เข็มทิศ/ประเภทแผนที่/ซูม ลอยอยู่บนแผนที่
     final topPad = MediaQuery.of(context).padding.top;
+    // คีย์บอร์ดเด้งตอนพิมพ์ค้นหา — หดแผนที่ย่อเหลือ ~10% ของพื้นที่ว่าง
+    // การ์ดได้ ~90% (เดิมกิน 1/3 จอทิ้งไว้ การ์ดเหลือแค่เศษนิ้วมองไม่เห็นผล)
+    final kb = MediaQuery.viewInsetsOf(context).bottom;
+    final screenH = MediaQuery.sizeOf(context).height;
+    final mapH = kb > 0
+        ? (screenH - kb) * 0.1 + topPad
+        : screenH / 3 + topPad;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark.copyWith(
         statusBarColor: Colors.transparent,
       ),
       child: Scaffold(
-        body: Column(
+        body: Stack(
           children: [
-            SizedBox(
-              height: MediaQuery.sizeOf(context).height / 3 + topPad,
+            Column(
+          children: [
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              child: SizedBox(
+              height: mapH,
               child: Stack(
                 children: [
                   GoogleMap(
@@ -730,10 +172,15 @@ class _BodyState extends State<_Body> {
                                 : const Color(0x22FFFFFF),
                           ),
                     },
-                    // เลื่อนดู + ซูม + หมุนได้ตามปกติ
-                    scrollGesturesEnabled: true,
-                    zoomGesturesEnabled: true,
-                    rotateGesturesEnabled: true,
+                    // เลื่อนดู + ซูม + หมุนได้ตามปกติ — บน web wheel
+                    // ไม่ซูม (cooperative) ต้อง Ctrl+wheel กัน scroll
+                    // หน้า list แล้วแผนที่โดนซูมตาม
+                    // คีย์บอร์ดเด้ง → แผนที่เหลือแถบบาง ปิด gesture
+                    // กันแตะ/ลากเผลอตอนพิมพ์ค้น (tap ทะลุไม่ให้แกว่งแผนที่)
+                    scrollGesturesEnabled: kb <= 0,
+                    zoomGesturesEnabled: kb <= 0,
+                    webGestureHandling: WebGestureHandling.cooperative,
+                    rotateGesturesEnabled: kb <= 0,
                     tiltGesturesEnabled: false,
                     myLocationButtonEnabled: false,
                     zoomControlsEnabled: false,
@@ -743,6 +190,9 @@ class _BodyState extends State<_Body> {
                       _mapCtrl = c;
                       _fittedItems = null;
                       _maybeFit(vm);
+                      // remount ตอนถูก route อื่นทับ — element ใหม่
+                      // เริ่ม pointer-events:auto ต้องปิดคืน
+                      if (_routeCovered) setMapPointerEvents(false);
                     },
                     onCameraMove: (pos) {
                       // rebuild เฉพาะตอนหมุน — เข็มทิศต้องขึ้น/หมุนตาม
@@ -752,19 +202,12 @@ class _BodyState extends State<_Body> {
                       if (rotated) setState(() {});
                     },
                   ),
-                  // ปุ่ม back ลอยมุมซ้ายบน — แทน AppBar เดิม
-                  Positioned(
-                    top: topPad + 12,
-                    left: 16,
-                    child: GestureDetector(
-                      onTap: () => Navigator.of(context).pop(),
-                      child: const MapButton(
-                        icon: Iconsax.arrow_left,
-                        loading: false,
-                      ),
-                    ),
-                  ),
                   // controls ขวาบน — เข็มทิศ / ประเภทแผนที่ / ซูม +-
+                  // PointerInterceptor ครอบทีละปุ่ม — ช่องว่างระหว่าง
+                  // ปุ่มยังกดแผนที่ได้ ไม่กลายเป็น dead zone
+                  // ซ่อนตอนคีย์บอร์ดเด้ง — แผนที่เหลือแถบบาง ปุ่มถูก
+                  // คลิปครึ่งๆ ดูรกและไม่มีประโยชน์ตอนค้นหา
+                  if (kb <= 0)
                   Positioned(
                     top: topPad + 12,
                     right: 16,
@@ -772,50 +215,61 @@ class _BodyState extends State<_Body> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (_miniCam.bearing.abs() > 0.5)
-                          GestureDetector(
-                            onTap: _resetNorth,
-                            child: CompassButton(bearing: _miniCam.bearing),
+                          PointerInterceptor(
+                            child: GestureDetector(
+                              onTap: _resetNorth,
+                              child: CompassButton(bearing: _miniCam.bearing),
+                            ),
                           ),
                         if (_miniCam.bearing.abs() > 0.5)
                           const SizedBox(height: 10),
                         // โฟกัสตำแหน่งผู้ใช้ — เหนือปุ่มประเภทแผนที่
-                        GestureDetector(
-                          onTap: () => _locateMe(vm),
-                          child: MapButton(
-                            icon: Iconsax.gps,
-                            loading: _locating,
+                        PointerInterceptor(
+                          child: GestureDetector(
+                            onTap: () => _locateMe(vm),
+                            child: MapButton(
+                              icon: Iconsax.gps,
+                              loading: _locating,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 10),
-                        GestureDetector(
-                          onTap: _pickMapType,
-                          child: const MapButton(
-                            icon: Iconsax.layer,
-                            loading: false,
+                        PointerInterceptor(
+                          child: GestureDetector(
+                            onTap: _pickMapType,
+                            child: const MapButton(
+                              icon: Iconsax.layer,
+                              loading: false,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 10),
-                        GestureDetector(
-                          onTap: () =>
-                              _mapCtrl?.animateCamera(CameraUpdate.zoomIn()),
-                          child: const MapButton(
-                            icon: Iconsax.add,
-                            loading: false,
+                        PointerInterceptor(
+                          child: GestureDetector(
+                            onTap: () =>
+                                _mapCtrl?.animateCamera(CameraUpdate.zoomIn()),
+                            child: const MapButton(
+                              icon: Iconsax.add,
+                              loading: false,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 10),
-                        GestureDetector(
-                          onTap: () =>
-                              _mapCtrl?.animateCamera(CameraUpdate.zoomOut()),
-                          child: const MapButton(
-                            icon: Iconsax.minus,
-                            loading: false,
+                        PointerInterceptor(
+                          child: GestureDetector(
+                            onTap: () =>
+                                _mapCtrl?.animateCamera(CameraUpdate.zoomOut()),
+                            child: const MapButton(
+                              icon: Iconsax.minus,
+                              loading: false,
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
                 ],
+              ),
               ),
             ),
             Padding(
@@ -825,6 +279,7 @@ class _BodyState extends State<_Body> {
                   Expanded(
                     child: TextField(
                       controller: _searchCtrl,
+                      focusNode: _searchFocus,
                       textAlign: TextAlign.start,
                       onChanged: (v) {
                         vm.setSearch(v);
@@ -848,19 +303,22 @@ class _BodyState extends State<_Body> {
                             color: AppColors.green,
                           ),
                         ),
-                        // ปุ่ม × ล้างข้อความ — โผล่เฉพาะตอนมีข้อความ
-                        suffixIcon: _searchCtrl.text.isEmpty
+                        // ปุ่ม × — โผล่ตอนมีข้อความหรือโฟกัสอยู่
+                        // (ช่องว่างแต่คีย์บอร์ดเด้งก็กดหุบคีย์บอร์ดได้)
+                        suffixIcon: _searchCtrl.text.isEmpty &&
+                                !_searchFocus.hasFocus
                             ? null
                             : GestureDetector(
                                 onTap: () {
                                   _searchCtrl.clear();
                                   vm.setSearch('');
                                   vm.submitSearch();
+                                  FocusScope.of(context).unfocus();
                                 },
                                 child: const Icon(
-                                  Iconsax.close_circle,
-                                  size: 24,
-                                  color: Colors.black54,
+                                  Iconsax.close_circle5,
+                                  size: 26,
+                                  color: Colors.black45,
                                 ),
                               ),
                         filled: true,
@@ -882,6 +340,36 @@ class _BodyState extends State<_Body> {
                           ),
                         ),
                       ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  // ดาวน์โหลดข้อมูลแปลง+จุดเสี่ยงใหม่ — กรอบเขียว
+                  // ชุดเดียวกับปุ่มฟิลเตอร์
+                  SizedBox(
+                    height: 46,
+                    width: 46,
+                    child: ElevatedButton(
+                      onPressed: _downloading ? null : () => _openDownload(vm),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFE8E8E8),
+                        elevation: 2,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: EdgeInsets.zero,
+                      ),
+                      child: _downloading
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Image.asset(
+                              'assets/icons/download_3580085.png',
+                              width: 30,
+                              height: 30,
+                              fit: BoxFit.contain,
+                            ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -912,7 +400,44 @@ class _BodyState extends State<_Body> {
                 ),
               ),
             ),
+            // ป้ายเวลาของข้อมูลที่แสดง — ของ cache เก่าแค่ไหนรู้ได้
+            // ทันที กันงงตอน server มีข้อมูลใหม่แต่ list ยังของเก่า
+            if (vm.dataAsOf != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    'อัปเดตล่าสุด ${formatThaiDateTime(vm.dataAsOf!)}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Colors.black45,
+                    ),
+                  ),
+                ),
+              ),
             Expanded(child: _listBody(vm)),
+          ],
+        ),
+            // ปุ่ม back ลอยมุมซ้ายบนนอกแผนที่ — อยู่ตลอดแม้แผนที่
+            // หด (เดิมอยู่ในแผนที่ หดตามแล้วหาย) แต่ซ่อนตอนคีย์บอร์ด
+            // เด้งตาม feedback — ปุ่มลอยทั้งหมดอยู่ใต้การ์ด
+            // ปุ่ม × ในช่องค้นเป็นทางกลับแทน
+            // PointerInterceptor กัน tap ทะลุลงแผนที่บน web
+            if (kb <= 0)
+            Positioned(
+              top: topPad + 12,
+              left: 16,
+              child: PointerInterceptor(
+                child: GestureDetector(
+                  onTap: () => Navigator.of(context).pop(),
+                  child: const MapButton(
+                    icon: Iconsax.arrow_left,
+                    loading: false,
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -920,7 +445,10 @@ class _BodyState extends State<_Body> {
   }
 
   Widget _listBody(PlotActivitiesViewModel vm) {
-    if (vm.loading) {
+    // skeleton เฉพาะตอนยังไม่มีของโชว์ — ถ้า SWR cache เติม items
+    // แล้วให้เห็น list เก่าระหว่าง fetch สด (loading ทับ cache ทิ้ง
+    // ทำ SWR ไม่เคยแสดงผลเลย)
+    if (vm.loading && vm.items.isEmpty) {
       // skeleton รูปการ์ดจริง — thumb ซ้าย + ข้อความ + ปุ่ม
       // เลือกขวา ตำแหน่งเดียวกับ _PlotCard
       return SkeletonPulse(
@@ -1011,308 +539,4 @@ class _BodyState extends State<_Body> {
       ),
     );
   }
-}
-
-/// ปุ่มฟิลเตอร์ข้างแถบแผนที่ — ขอบเขียว + badge นับฟิลเตอร์ที่ใช้
-class _FilterButton extends StatelessWidget {
-  const _FilterButton({required this.count, required this.onPressed});
-
-  final int count;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => Stack(
-    children: [
-      SizedBox(
-        height: 46,
-        width: 46,
-        child: OutlinedButton(
-          onPressed: onPressed,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.green,
-            side: const BorderSide(color: AppColors.green, width: 1.5),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            padding: EdgeInsets.zero,
-          ),
-          child: const Icon(Iconsax.setting_4, size: 20),
-        ),
-      ),
-      if (count > 0)
-        Positioned(
-          top: -2,
-          right: -2,
-          child: CircleAvatar(
-            radius: 9,
-            backgroundColor: AppColors.gold,
-            child: Text(
-              '$count',
-              style: const TextStyle(
-                fontSize: 11,
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ),
-    ],
-  );
-}
-
-class _PlotCard extends StatelessWidget {
-  const _PlotCard({
-    required this.item,
-    required this.loader,
-    required this.selected,
-    required this.onSelect,
-    required this.onTap,
-  });
-
-  final SatThumbLoader loader;
-  final PlotListItem item;
-  final bool selected;
-  final VoidCallback onSelect;
-
-  /// แตะตัวการ์ด — เลือกแปลงให้แผนที่ย่อซูมไปหา
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = item;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      elevation: 0,
-      clipBehavior: Clip.antiAlias,
-      color: const Color(0xFFF2F2F2),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: selected ? AppColors.gold : const Color(0xFFE0E0E0),
-          width: selected ? 3 : 1,
-        ),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // รูปแปลงดาวเทียมแบนเนอร์เต็มกว้าง (แบบเดียวกับการ์ด
-            // หน้าสถานะแปลง) — width ต้องเป็นตัวเลขจริงเพราะ loader
-            // เอาไป round() ขอ tile
-            Stack(
-              children: [
-                LayoutBuilder(
-                  builder: (context, c) => SatelliteThumb(
-                    points: p.points,
-                    cacheKey: p.id,
-                    loader: loader,
-                    fallback: ParcelOutline(points: p.points),
-                    width: c.maxWidth,
-                    height: 120,
-                    radius: 0,
-                  ),
-                ),
-                // ป้ายติ๊กทองมุมขวาบนรูป — บอกว่าเลือกอยู่
-                if (selected)
-                  const Positioned(
-                    top: 8,
-                    right: 8,
-                    child: CircleAvatar(
-                      radius: 14,
-                      backgroundColor: AppColors.gold,
-                      child: Icon(
-                        Iconsax.tick_circle,
-                        size: 20,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              // ปุ่มเลือกชิดขวาบนสุด ระดับเดียวกับชื่อแปลง
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          p.name,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 5),
-                        if (p.sequenceNo != null)
-                          Text(
-                            'เลขแปลง ${p.sequenceNo}',
-                            style: const TextStyle(
-                              color: Colors.black54,
-                              fontSize: 17,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        if (p.farmerName != null)
-                          Text(
-                            'ชื่อชาวไร่ ${p.farmerName}',
-                            style: const TextStyle(
-                              color: Colors.black54,
-                              fontSize: 17,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        if (p.farmerCode != null)
-                          Text(
-                            'รหัสชาวไร่ ${p.farmerCode}',
-                            style: const TextStyle(
-                              color: Colors.black54,
-                              fontSize: 17,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        const SizedBox(height: 8),
-                        // พื้นที่เขียวหนาชิดซ้าย — ปุ่มเลือกอยู่นอก
-                        // column กึ่งกลางขวาของบล็อกทั้งหมด
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'พื้นที่ ${p.areaThai}',
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.green,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  _SelectButton(onPressed: onSelect),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// skeleton การ์ดแปลง — รูปทรง/ตำแหน่งเดียวกับ _PlotCard จริง:
-/// thumb 92×92 ซ้าย / ชื่อ + 3 บรรทัดข้อมูล + พื้นที่ชิดขวา /
-/// ปุ่มเลือกกึ่งกลางขวา
-class _PlotCardSkeleton extends StatelessWidget {
-  const _PlotCardSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0xFFE0E0E0)),
-      ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SkelBox(width: double.infinity, height: 120, radius: 0),
-          Padding(
-            padding: EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SkelLine(width: 140, height: 16),
-                SizedBox(height: 9),
-                SkelLine(width: 90),
-                SizedBox(height: 6),
-                SkelLine(width: 110),
-                SizedBox(height: 6),
-                SkelLine(width: 140),
-                SizedBox(height: 12),
-                Row(
-                  children: [
-                    SkelLine(width: 110),
-                    Spacer(),
-                    SkelBox(width: 62, height: 38, radius: 19),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// ปุ่มเลือก — นิ่งเดิมตลอด (ไม่มี animation) เขียวทึบ "เลือก"
-/// กดแล้วเด้งไปแผนที่เต็มจอแสดงข้อมูลแปลงนั้น
-class _SelectButton extends StatelessWidget {
-  const _SelectButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return FilledButton(
-      onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        backgroundColor: AppColors.green,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-      ),
-      child: const Text('เลือก'),
-    );
-  }
-}
-
-class _ErrorState extends StatelessWidget {
-  const _ErrorState({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Iconsax.warning_2, size: 56, color: Colors.black38),
-          const SizedBox(height: 12),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 16),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: onRetry,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.green,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              child: const Text('ลองอีกครั้ง', style: TextStyle(fontSize: 18)),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }

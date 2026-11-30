@@ -18,6 +18,11 @@ class ApiEndpoints {
   /// Single parcel — GET detail, PATCH metadata.
   static String plot(String id) => '/plots/$id';
 
+  /// เช็กขอบแปลงทับกับแปลงที่วัดไว้แล้วก่อนบันทึก — POST คืน
+  /// `{area…, points, conflicts:[{name?, overlapSqm, overlapPercent}]}`
+  /// (เช็กอย่างเดียว ไม่เขียน DB)
+  static const String plotOverlapCheck = '/plots/overlap-check';
+
   /// คำขอแปลงทั้งหมดที่ผู้ใช้มองเห็น — หน้าสถานะแปลง
   static const String plotRequests = '/plot-requests';
 

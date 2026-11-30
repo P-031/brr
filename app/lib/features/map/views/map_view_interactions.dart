@@ -22,7 +22,13 @@ extension _MapInteractions on _MapBodyState {
       return;
     }
     vm.applyDownload(result.page, result.selected);
-    _fitParcels(vm);
+    // เฉพาะหน้าแผนที่ทั้งหมดยึดกล้องใกล้ตำแหน่งผู้ใช้ — โหมดวัด
+    // พื้นที่ยัง fit ครอบแปลงเหมือนเดิม
+    if (widget.parcelBrowser) {
+      _fitNearUser(vm);
+    } else {
+      _fitParcels(vm);
+    }
   }
 
   /// Push หน้า "ข้อมูลฉบับร่าง" — unmount GoogleMap ระหว่างถูกคลุม;
@@ -43,7 +49,7 @@ extension _MapInteractions on _MapBodyState {
     if (!mounted) return;
     _set(() => _formOpen = false);
     if (changed != true) return;
-    final r = await _controller?.getVisibleRegion();
+    final r = await _safeVisibleRegion();
     if (r == null || !mounted) return;
     vm.loadViewport(
       r.southwest.longitude,
@@ -55,7 +61,7 @@ extension _MapInteractions on _MapBodyState {
 
   /// สีพื้น/เส้นของแปลง — กำหนดจุดเสี่ยงแล้ว=สีตามชนิดภัย
   /// (ชุดเดียวกับ chip ใน info sheet) / ที่เหลือ (บันทึกแล้ว
-  /// รวมร่างในเครื่อง)=ม่วง; ที่กำลังวัดอยู่วาดชมพูแยกใน _polygons
+  /// รวมร่างในเครื่อง)=ม่วง; ที่กำลังวัดอยู่วาดทองแยกใน _polygons
   (Color, Color) _parcelColors(Parcel p, Map<String, String> risks) {
     // จุดเสี่ยงทาตามสีชนิดภัยเสมอ; ที่เหลือ (บันทึกแล้ว/ratingร่าง) = ม่วง
     final type = risks[p.id] ?? '';
@@ -94,6 +100,14 @@ extension _MapInteractions on _MapBodyState {
   /// Map tap: relocate an armed pin, otherwise drop a new point.
   /// Ignored while walk-measuring — pins come from the GPS stream.
   void _onMapTap(LatLng p, MapViewModel vm) {
+    // กำลังมี route ทับอยู่ — event หลุดช่วง race ก่อน pointer-events
+    // มีผล ไม่ใช่เจตนาแตะแผนที่
+    if (_routeCovered) return;
+    // tap ทะลุจากปุ่มลอยบน web — เพิ่งมี pointer ลงบน widget
+    // ลอยไม่ถึงครึ่งวินาที ถือว่าไม่ใช่เจตนาแตะแผนที่
+    if (_uiTapRecent()) return;
+    // แตะแผนที่ = ออกจากช่องค้นหา — ปิดคีย์บอร์ด + ซ่อน dropdown
+    _searchFocus.unfocus();
     if (vm.walking) return;
     final point = ll.LatLng(p.latitude, p.longitude);
     final i = _movingIndex;
@@ -114,11 +128,22 @@ extension _MapInteractions on _MapBodyState {
     try {
       final pos = await vm.locate();
       if (pos == null) throw 'เปิด GPS แล้วอนุญาตตำแหน่ง';
+      // race: ระหว่างรอ GPS ถ้า _fitParcels ทำกล้องไปแล้ว (โหลด
+      // แปลงเสร็จ) หรือผู้ใช้ลากกล้องเอง auto-locate ห้ามแย่ง
+      // กล้องกลับ — ไม่งั้นซูมกระโดดสลับมั่ว/วาปกลางลาก; ปุ่ม GPS
+      // (auto=false) ยังชนะตามปกติเพราะเป็นคำสั่งผู้ใช้ตรงๆ
+      if (auto && (_didFitCamera || _userMovedCamera)) return true;
       if (!mounted) return true;
       _set(() => _locationGranted = true);
-      await _controller?.animateCamera(
-        CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 17),
+      // auto (เข้าหน้า) หน้าแผนที่ทั้งหมดยึด "ใกล้เคียงผู้ใช้" —
+      // z11 ระดับอำเภอ เห็นบริเวณ+แปลงรอบตัว; ปุ่มโฟกัสที่ผู้ใช้
+      // กดเอง (auto=false) = z17 pinpoint เดิมทั้งเว็บทั้งแอป
+      final zoom = auto && widget.parcelBrowser ? 11.0 : 17.0;
+      await _animate(
+        CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), zoom),
       );
+      // pad ≈ ครึ่ง span ของซูมนั้น (360/2^z) — cull ครอบจอแน่ๆ
+      _syncViewBox(vm, pos.longitude, pos.latitude, 360 / math.pow(2.0, zoom));
       return true;
     } catch (e) {
       if (mounted && !auto) {
@@ -134,8 +159,42 @@ extension _MapInteractions on _MapBodyState {
 
   /// On page open: jump to the user's current position; if GPS /
   /// permission is unavailable, fit the camera around the parcels.
+  /// ผู้ใช้ลากกล้องเองแล้วห้าม fit ทับ (กล้องวาปกลางลาก)
   Future<void> _initialLocate(MapViewModel vm) async {
-    if (!await _locate(vm, auto: true)) _fitParcels(vm);
+    // มีกล้องที่จำไว้จากรอบก่อน → กลับจุดเดิมแทน auto-locate;
+    // ยังยิง locate เงียบเพื่อขอสิทธิ์/เปิดจุดตำแหน่งตัวเองให้
+    // ปุ่ม GPS ใช้ได้เหมือนเดิม (ไม่แย่งกล้องเพราะไม่ animate)
+    final saved = _savedCamera;
+    if (saved != null) {
+      _didFitCamera = true;
+      unawaited(
+        vm.locate().then((pos) {
+          if (pos != null && mounted) {
+            _set(() => _locationGranted = true);
+          }
+        }),
+      );
+      _syncViewBox(
+        vm,
+        saved.lng,
+        saved.lat,
+        360 / math.pow(2.0, saved.zoom),
+      );
+      // initialCameraPosition ตั้งจุดเดิมไว้แล้ว — animate เบาๆ
+      // กันเคส mount ก่อนโหลด saved ทัน (กล้องอยู่จุด fallback)
+      await _animate(
+        CameraUpdate.newCameraPosition(
+          CameraPosition(
+            target: LatLng(saved.lat, saved.lng),
+            zoom: saved.zoom,
+          ),
+        ),
+      );
+      return;
+    }
+    if (!await _locate(vm, auto: true) && !_userMovedCamera) {
+      _fitParcels(vm);
+    }
   }
 
   /// เปิดแผนที่พร้อมแปลงเป้าหมาย (จากกิจกรรมแปลง) — บินไปกรอบแปลง
@@ -153,7 +212,7 @@ extension _MapInteractions on _MapBodyState {
       }
       // pad เล็กน้อยกันแปลงเล็กมาก zoom จนแตก
       const pad = 0.0005;
-      await _controller?.animateCamera(
+      await _animate(
         CameraUpdate.newLatLngBounds(
           LatLngBounds(
             southwest: LatLng(s - pad, w - pad),
@@ -166,9 +225,7 @@ extension _MapInteractions on _MapBodyState {
       final c =
           p.centerOverride ?? (p.points.isNotEmpty ? p.points.first : null);
       if (c != null) {
-        await _controller?.animateCamera(
-          CameraUpdate.newLatLngZoom(_MapBodyState._ll(c), 17),
-        );
+        await _animate(CameraUpdate.newLatLngZoom(_MapBodyState._ll(c), 17));
       }
     }
     if (mounted) _showParcelInfo(p, vm);
@@ -194,7 +251,7 @@ extension _MapInteractions on _MapBodyState {
 
   /// Reset the camera bearing to north (compass button).
   void _resetNorth() {
-    _controller?.animateCamera(
+    _animate(
       CameraUpdate.newCameraPosition(
         CameraPosition(target: _camera.target, zoom: _camera.zoom),
       ),
@@ -252,6 +309,92 @@ extension _MapInteractions on _MapBodyState {
     );
   }
 
+  /// sheet คำอธิบายสีแปลง — polygon ทาสีตามสถานะจุดเสี่ยงแต่ไม่มี
+  /// ที่ไหนบอกความหมาย; สีดึงจาก riskChipStyle ตัวเดียวกับ
+  /// _parcelColors/chip ใน info sheet → เปลี่ยนสีที่เดียว legend ตาม
+  void _openLegend() {
+    // (swatch สี, icon, label) — ลำดับตามที่ผู้ใช้เจอบ่อยสุดก่อน
+    final entries = <(Color, Color, IconData, String)>[
+      (
+        AppColors.purple.withValues(alpha: 0.3),
+        AppColors.purple,
+        Iconsax.map_1,
+        'แปลงที่บันทึกแล้ว',
+      ),
+      for (final (type, label) in [
+        ('น้ำท่วม', 'จุดเสี่ยง — น้ำท่วม'),
+        ('แห้งแล้ง', 'จุดเสี่ยง — แห้งแล้ง'),
+        ('50-50', 'จุดเสี่ยง — น้ำท่วม/แห้งแล้ง 50-50'),
+        ('อื่น', 'จุดเสี่ยง — ประเภทอื่น'),
+      ])
+        () {
+          final (icon, bg, fg) = riskChipStyle(type);
+          return (bg.withValues(alpha: 0.6), fg, icon, label);
+        }(),
+      if (!widget.parcelBrowser)
+        (
+          AppColors.gold.withValues(alpha: 0.3),
+          AppColors.gold,
+          Iconsax.edit_2,
+          'ขอบที่กำลังวาด',
+        ),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.black26,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'ความหมายสีแปลง',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              for (final (fill, stroke, icon, label) in entries)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      // swatch เหมือน polygon จริง — พื้นจาง + ขอบเข้ม
+                      Container(
+                        width: 28,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          color: fill,
+                          border: Border.all(color: stroke, width: 2),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Icon(icon, size: 18, color: stroke),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: const TextStyle(fontSize: 16),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Saved-parcel polygon set — identical [renderableParcels] list
   /// instance หมายถึงข้อมูล/กรอบ/filter ไม่เปลี่ยน ใช้ชุดเดิมได้เลย
   /// (กัน allocate Polygon ใหม่หลายพันตัวทุก GPS fix)
@@ -279,17 +422,20 @@ extension _MapInteractions on _MapBodyState {
           }(),
       };
     }
+    // ไม่มีขอบที่กำลังวาด → คืน cache เดิมตรงๆ ไม่ copy Set พันตัว
+    // ทุก build (ทุก GPS fix/notify) — ชุดเดิมทำให้ plugin diff ว่าง
+    // ไม่ส่งอะไรข้าม platform channel เลย
+    if (vm.draft.length < 3) return _polyCache;
     return {
       ..._polyCache,
-      // ขอบที่กำลังวาด — ชมพูทั้งหมดตอนเดินวัด/ปักหมุด (ตัวเดียว ถูกมาก)
-      if (vm.draft.length >= 3)
-        Polygon(
-          polygonId: const PolygonId('draft'),
-          points: [for (final x in vm.draft) _MapBodyState._ll(x)],
-          fillColor: AppColors.pink.withValues(alpha: 0.2),
-          strokeColor: AppColors.pink,
-          strokeWidth: 3,
-        ),
+      // ขอบที่กำลังวาด — ทองทั้งหมดตอนเดินวัด/ปักหมุด (ตัวเดียว ถูกมาก)
+      Polygon(
+        polygonId: const PolygonId('draft'),
+        points: [for (final x in vm.draft) _MapBodyState._ll(x)],
+        fillColor: AppColors.gold.withValues(alpha: 0.3),
+        strokeColor: AppColors.gold,
+        strokeWidth: 3,
+      ),
     };
   }
 
@@ -298,7 +444,12 @@ extension _MapInteractions on _MapBodyState {
   /// meta หนักๆ ทำให้ดาวน์โหลดเร็วขึ้นมาก) — UI อยู่ใน
   /// parcel_info_sheet.dart
   void _showParcelInfo(Parcel p, MapViewModel vm) {
-    final dvm = vm.detailVmFor(context, p);
+    // กำลังมี route ทับอยู่ — JS click หลุดช่วง race ไม่ใช่เจตนาแตะ
+    if (_routeCovered) return;
+    // polygon onTap บน web เป็น JS click — ทะลุจากปุ่มลอยได้
+    // (DOM event ถึง map div) กรองด้วยเวลา pointerdown ล่าสุด
+    if (_uiTapRecent()) return;
+    final dvm = vm.detailVmFor(sessionUser(context), p);
     showParcelInfoSheet(
       context,
       vm: dvm,
@@ -350,31 +501,168 @@ extension _MapInteractions on _MapBodyState {
     }
   }
 
-  /// กดค้นบนช่องค้นหา — zoom ไปครอบผลลัพธ์ที่กรองอยู่
-  /// (เช่นเจอแปลงเดียว = ซูมไปแปลงนั้นเลย)
-  void _fitRenderable(MapViewModel vm) =>
-      _fitPoints([for (final p in vm.renderableParcels) ...p.points]);
+  /// อัปเดท _viewBox ของ vm ให้ตรงกล้องที่เพิ่งสั่งเอง —
+  /// บน web onCameraIdle/getVisibleRegion หลัง programmatic move
+  /// ไม่ทัน/ไม่ยิง → renderableParcels cull ด้วยกรอบเก่า polygon
+  /// ในจอหายจนกว่าผู้ใช้จะ pan เอง; กรอบ pad กว้างกว่าจอนิดหน่อย
+  /// (cull ต้องครอบของที่เห็น ไม่ต้องเป๊ะ — เกินกรอบ coverage
+  /// loadViewport fetch เพิ่มเองอยู่แล้ว)
+  void _syncViewBox(MapViewModel vm, double cx, double cy, double pad) {
+    unawaited(vm.loadViewport(cx - pad, cy - pad, cx + pad, cy + pad));
+  }
+
+  /// กดค้นบนช่องค้นหา — เป็นพิกัด → บินไปจุดนั้น; ไม่ใช่ → ถาม
+  /// backend ทั้งฐานข้อมูลก่อน (แปลงนอก viewport/ยังไม่ดาวน์โหลด
+  /// ก็เจอ) แล้ว zoom ไปครอบผลลัพธ์; ออฟไลน์/ไม่เจอ fallback
+  /// fit ของที่กรองอยู่ในเครื่องเหมือนเดิม
+  void _fitRenderable(MapViewModel vm) {
+    // กดค้น = เสร็จกับช่องค้นหา — ปิดคีย์บอร์ด + ซ่อน dropdown
+    FocusScope.of(context).unfocus();
+    vm.recordSearch(vm.searchQuery);
+    if (vm.coordQuery != null) {
+      _goToCoord(vm);
+      return;
+    }
+    unawaited(_fitSearchResults(vm));
+  }
+
+  Future<void> _fitSearchResults(MapViewModel vm) async {
+    final remote = await vm.searchRemote();
+    if (!mounted) return;
+    if (remote.isNotEmpty) {
+      // รวมจุดกลางแปลงด้วย — แปลงที่ยังไม่มี boundary ก็ fit ได้
+      _fitPoints(vm, [
+        for (final p in remote) ...p.points,
+        for (final p in remote) p.center,
+      ]);
+      // เจอแปลงเดียวพอดี → เด้ง info sheet ให้เลย (flow เดียวกับ
+      // ค้นพิกัดที่ตกในแปลง) — delay ให้พ้นหน้าต่าง _uiTapRecent
+      if (remote.length == 1 && widget.parcelBrowser) {
+        final hit = remote.first;
+        Future.delayed(const Duration(milliseconds: 450), () {
+          if (mounted) _showParcelInfo(hit, vm);
+        });
+      }
+      return;
+    }
+    _fitPoints(vm, [for (final p in vm.renderableParcels) ...p.points]);
+  }
+
+  /// ค้นหาด้วยพิกัด — บินไปจุดที่พิมพ์; จุดตกในแปลงไหนเด้ง info
+  /// sheet แปลงนั้นด้วย (โหมดแผนที่แปลงเท่านั้น) — delay ให้พ้น
+  /// หน้าต่าง _uiTapRecent ที่กัน map-tap ทะลุจากปุ่มลอย
+  void _goToCoord(MapViewModel vm) {
+    final pt = vm.coordQuery;
+    if (pt == null) return;
+    FocusScope.of(context).unfocus();
+    _animate(CameraUpdate.newLatLngZoom(LatLng(pt.latitude, pt.longitude), 17));
+    final hit = vm.parcelAt(pt);
+    if (hit != null && widget.parcelBrowser) {
+      Future.delayed(const Duration(milliseconds: 450), () {
+        if (mounted) _showParcelInfo(hit, vm);
+      });
+    }
+  }
 
   /// บรรทัดรองใน dropdown แนะนำ — ชาวไร่ • พื้นที่ (ไร่-งาน-วา)
   String _suggestionSub(Parcel p) {
-    final farmer = (p.owner ?? p.meta?['farmerName']?.toString() ?? '').trim();
+    final farmer = (p.owner ?? p.meta?.farmerName ?? '').trim();
     return [if (farmer.isNotEmpty) farmer, p.areaThai].join('  •  ');
   }
 
   void _fitParcels(MapViewModel vm) =>
-      _fitPoints([for (final p in vm.parcels) ...p.points]);
+      _fitPoints(vm, [for (final p in vm.parcels) ...p.points]);
 
-  void _fitPoints(List<ll.LatLng> all) {
-    if (all.isEmpty) return;
-    var south = all.first.latitude, north = all.first.latitude;
-    var west = all.first.longitude, east = all.first.longitude;
-    for (final p in all) {
+  /// หลังดาวน์โหลด — ยึดกล้องใกล้ตำแหน่งผู้ใช้เสมอ ไม่ fit ครอบ
+  /// แปลงทั้งหมด (หลายพันแปลงทั่วประเทศทำซูมออกไกลจนมองไม่เห็น
+  /// อะไร) — มีแปลงใกล้ก็ fit เฉพาะกลุ่มนั้น + จุดตัวเอง; ไม่มี
+  /// GPS เลย fallback จุดกลางข้อมูลที่ซูมคงที่
+  void _fitNearUser(MapViewModel vm) {
+    _didFitCamera = true;
+    final u = vm.userPos;
+    if (u == null) {
+      // ไม่มีตำแหน่ง — จุดกลางของแปลงทั้งหมดที่ซูมเขตจังหวัด
+      // (ยังกว่า fit ครอบทั้งประเทศที่ซูมออกสุด)
+      final pts = [for (final p in vm.parcels) ...p.points];
+      if (pts.isEmpty) return;
+      var la = 0.0, lo = 0.0;
+      for (final p in pts) {
+        la += p.latitude;
+        lo += p.longitude;
+      }
+      final cx = lo / pts.length, cy = la / pts.length;
+      _animate(CameraUpdate.newLatLngZoom(LatLng(cy, cx), 10));
+      _syncViewBox(vm, cx, cy, 0.5); // z10 ~0.35° span
+      return;
+    }
+    // รัศมี ~0.15° ≈ 15 กม. — fit เฉพาะแปลงในบริเวณผู้ใช้
+    const r = 0.15;
+    final near = [
+      for (final p in vm.parcels)
+        ...p.points.where(
+          (x) =>
+              (x.latitude - u.latitude).abs() < r &&
+              (x.longitude - u.longitude).abs() < r,
+        ),
+      u, // รวมจุดตัวเองเสมอ — กรอบคุมตำแหน่งผู้ใช้เสมอ
+    ];
+    if (near.length <= 1) {
+      // ไม่มีแปลงใกล้เลย — ซูมระดับอำเภอที่ตำแหน่งตัวเอง
+      _animate(CameraUpdate.newLatLngZoom(LatLng(u.latitude, u.longitude), 11));
+      _syncViewBox(vm, u.longitude, u.latitude, 0.25); // z11 ~0.18°
+      return;
+    }
+    _fitPoints(vm, near);
+  }
+
+  /// จุดเสีย (พิกัดเกินช่วง lat/lng หรือ 0,0 จากข้อมูลที่ยังไม่ได้วัด)
+  /// จุดเดียวพอทำให้ fit bounds พุ่งเป็นทั้งโลก — ตัดทิ้งก่อน
+  static bool _sanePoint(ll.LatLng p) =>
+      p.latitude.abs() <= 90 &&
+      p.longitude.abs() <= 180 &&
+      !(p.latitude == 0 && p.longitude == 0);
+
+  void _fitPoints(MapViewModel vm, List<ll.LatLng> all) {
+    final pts = [
+      for (final p in all)
+        if (_sanePoint(p)) p,
+    ];
+    if (pts.isEmpty) return;
+    var south = pts.first.latitude, north = pts.first.latitude;
+    var west = pts.first.longitude, east = pts.first.longitude;
+    for (final p in pts) {
       if (p.latitude < south) south = p.latitude;
       if (p.latitude > north) north = p.latitude;
       if (p.longitude < west) west = p.longitude;
       if (p.longitude > east) east = p.longitude;
     }
-    _controller?.animateCamera(
+    _didFitCamera = true;
+    // cull ต้องเห็นกรอบที่กล้องจะไป — ไม่งั้น polygon ในจอถูกตัด
+    // จนกว่า onCameraIdle จะมาอัปเดต (บน web อาจไม่มาเลย)
+    final padW = (east - west) * 0.3 + 0.005;
+    final padS = (north - south) * 0.3 + 0.005;
+    unawaited(
+      vm.loadViewport(west - padW, south - padS, east + padW, north + padS),
+    );
+    debugPrint(
+      'fitParcels: w=$west e=$east s=$south n=$north '
+      '(${pts.length}/${all.length} pts)',
+    );
+    if (kIsWeb) {
+      // fitBounds ของ web plugin คำนวณซูมมั่วเมื่อ map เพิ่ง remount
+      // (canvas ยังไม่ layout — เจอตอนปิดหน้าดาวน์โหลดรอบ 2)
+      // เลยคำนวณ zoom จาก span เองแล้ว panTo+zoom ตรงๆ — เสถียรกว่า
+      final span = math.max(north - south, east - west);
+      final zoom = (math.log(360 / (span * 1.3)) / math.ln2).clamp(4.0, 16.0);
+      _animate(
+        CameraUpdate.newLatLngZoom(
+          LatLng((south + north) / 2, (west + east) / 2),
+          zoom,
+        ),
+      );
+      return;
+    }
+    _animate(
       CameraUpdate.newLatLngBounds(
         LatLngBounds(
           southwest: LatLng(south, west),
@@ -383,5 +671,15 @@ extension _MapInteractions on _MapBodyState {
         60,
       ),
     );
+  }
+
+  /// getVisibleRegion แบบกัน throw — platform call อาจพังตอน map
+  /// ถูกทำลาย/ยังไม่ layout เสร็จ (เจอบน web) → คืน null ข้ามรอบนี้
+  Future<LatLngBounds?> _safeVisibleRegion() async {
+    try {
+      return await _controller?.getVisibleRegion();
+    } catch (_) {
+      return null;
+    }
   }
 }
