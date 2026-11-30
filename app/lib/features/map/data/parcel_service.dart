@@ -96,6 +96,15 @@ class ParcelService {
     }
   }
 
+  /// ชื่อแปลงจาก cache แผนที่ในเครื่อง (id → name) — หน้าคิว/หน้า
+  /// ออฟไลน์ใช้โชว์ชื่อแปลงโดยไม่ต้องยิงเน็ต; ว่างเมื่อยังไม่เคย
+  /// ดาวน์โหลดแปลงสำเร็จ
+  Future<Map<String, String>> cachedParcelNames() async {
+    final page = await loadCachedParcels();
+    if (page == null) return const {};
+    return {for (final p in page.items) p.id: p.name};
+  }
+
   /// แปลงฉบับร่างที่บันทึกลงเครื่องทั้งหมด — ใช้โดยหน้า
   /// "ข้อมูลฉบับร่าง" และ merge เข้าชุดแปลงตอนโหลดแผนที่
   /// อ่านร่างทั้งหมด — prune ร่าง confirmed เก่าเกินกำหนดก่อนเสมอ
@@ -494,6 +503,12 @@ class ParcelService {
     }
   }
 
+  /// กิจกรรมทั้งหมดที่คิวรอส่งอัตโนมัติ — หน้า "รอส่ง" แสดงรายการ
+  /// + ปุ่มส่งตอนนี้
+  Future<List<ActivityDraft>> queuedActivityDrafts() async => [
+    for (final a in await _local.queuedActivities()) ActivityDraft(a),
+  ];
+
   /// จุดเสี่ยงล่าสุดของแปลง (เก็บทับรายการเดิมต่อ plotId)
   Future<RiskPointRecord?> riskPointFor(String plotId) async {
     final r = await _local.riskPointFor(plotId);
@@ -729,8 +744,7 @@ class ParcelService {
         years: {
           for (final j in items)
             if (j is Map)
-              j['year']?.toString():
-                  num.tryParse('${j['count']}')?.toInt() ?? 0,
+              j['year']?.toString(): toIntOrNull(j['count']) ?? 0,
         },
         drafts: drafts,
       );
@@ -878,7 +892,7 @@ class ParcelService {
       final compact = t.replaceAll(RegExp(r'\s+'), '');
       final tokens =
           t.split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toSet().toList();
-      final compactF = _searchPlotsOnce(compact);
+      final compactF = _searchPlotsOnceWithFallback(compact);
       if (onPartial != null) {
         unawaited(
           compactF.then(
@@ -894,7 +908,8 @@ class ParcelService {
       final results = await Future.wait([
         compactF,
         if (tokens.length > 1)
-          for (final tok in tokens.take(4)) _searchPlotsOnce(tok),
+          for (final tok in tokens.take(4))
+            _searchPlotsOnceWithFallback(tok),
       ]);
       final out = <Parcel>[...results.first];
       if (tokens.length > 1) {
@@ -921,6 +936,21 @@ class ParcelService {
         ))
           p,
     ];
+  }
+
+  /// ค้นคำเดียว — ผลว่าง → ลอง variant เผื่อพิมพ์ผิดต่อ (คนพิมพ์
+  /// "อ่อย" แทน "อ้อย" หรือพิมพ์ติดกันไม่เว้นวรรค "แปลงบ" — server
+  /// เทียบ ilike ดิบไม่เจอ ต้องยิงทางเลือกเอง; ไม่มี variant ที่
+  /// น่าจะเป็น = ไม่เสีย query)
+  Future<List<Parcel>> _searchPlotsOnceWithFallback(String q) async {
+    final first = await _searchPlotsOnce(q);
+    if (first.isNotEmpty) return first;
+    final variants = thaiSearchVariants(q);
+    if (variants.isEmpty) return first;
+    final parts = await Future.wait([
+      for (final v in variants) _searchPlotsOnce(v),
+    ]);
+    return [for (final p in parts) ...p];
   }
 
   /// ยิง `/plots?search=` ครั้งเดียวต่อ 1 คำค้น — แยกออกมาให้
@@ -1028,6 +1058,59 @@ class ParcelService {
   /// Creates a new parcel — POST /plots when the backend is on.
   /// [productionYear]/[officerName] are collected now and forwarded
   /// once the backend schema supports them.
+  /// ขอบที่กำลังจะบันทึกทับกับแปลงไหนบ้าง — POST /plots/overlap-check
+  /// (check-only ไม่เขียน DB); คืน null = เช็กไม่ได้ — caller ข้าม
+  /// ไปให้ POST ตัดสินเองเพราะ backend กันทับซ้ำอีกชั้นอยู่แล้ว;
+  /// season ว่าง = ข้ามเช็ก (backend บังคับ season ต้องไม่ว่าง)
+  Future<List<OverlapHit>?> checkOverlap({
+    required List<LatLng> points,
+    Map<String, Object?>? survey,
+    String? season,
+    String? farmerId,
+  }) async {
+    final api = _api;
+    if (!ApiConfig.enabled || api == null) return null;
+    if (season == null || season.isEmpty) return null;
+    if (survey == null && points.length < 3) return null;
+    try {
+      final res = await api.postJson(ApiEndpoints.plotOverlapCheck, {
+        'season': season,
+        'survey': ?survey,
+        'farmerId': ?farmerId,
+        if (survey == null)
+          'points': [
+            for (final p in points)
+              {'latitude': p.latitude, 'longitude': p.longitude},
+          ],
+      });
+      if (res.statusCode != 200) return null;
+      final j = jsonDecode(res.body);
+      final raw = j is Map && j['conflicts'] is List
+          ? j['conflicts'] as List
+          : const [];
+      return [
+        for (final c in raw)
+          if (c is Map)
+            (
+              name: '${c['name'] ?? ''}'.trim().isEmpty
+                  ? null
+                  : '${c['name']}',
+              sqm: toDoubleOrNull(c['overlapSqm']) ?? 0,
+              percent: toDoubleOrNull(c['overlapPercent']) ?? 0,
+            ),
+      ];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// อ่านรายการ conflict เป็นประโยคเดียว — แปลงของชาวไร่คนเดียวกัน
+  /// backend ใส่ชื่อมาให้, ของคนอื่นเห็นแค่สัดส่วนที่ทับ
+  String _overlapText(List<OverlapHit> conflicts) => [
+    for (final c in conflicts)
+      c.name != null ? '${c.name} (ทับ ${c.percent}%)' : 'ทับ ${c.percent}%',
+  ].join(', ');
+
   Future<Parcel> createParcel({
     required String name,
     String variety = '',
@@ -1062,6 +1145,20 @@ class ParcelService {
     productionYear = _normYear(productionYear);
     // Draft = save on device only, never posts to the backend.
     if (!draft && ApiConfig.enabled && _api != null) {
+      // เช็กทับก่อนส่งจริง — เตือนชื่อแปลงที่ทับทันทีแทนที่จะรอ
+      // 409 กลับมา; เช็กไม่ได้ (ออฟไลน์/endpoint ผิด) → ข้ามไป
+      // ให้ POST ตัดสินเอง เพราะ backend กันทับซ้ำอีกชั้นอยู่แล้ว
+      final conflicts = await checkOverlap(
+        points: points,
+        survey: survey,
+        season: productionYear,
+        farmerId: farmerId,
+      );
+      if (conflicts != null && conflicts.isNotEmpty) {
+        throw Exception(
+          'แปลงนี้ทับกับแปลงที่วัดไว้แล้ว: ${_overlapText(conflicts)}',
+        );
+      }
       // late — อ่านเฉพาะเมื่อ draft ยัง false (try สำเร็จ);
       // catch ตั้ง draft=true → ไม่ถูกอ่านข้างล่าง
       late http.Response res;
@@ -1904,6 +2001,10 @@ class ParcelService {
 /// หน้ารายการแปลง (list) — nextCursor สำหรับ "โหลดเพิ่ม"
 /// null = หมดแล้ว; total = จำนวนรวมทั้งหมดตามฟิลเตอร์
 typedef PlotPage = ({List<PlotListItem> items, String? nextCursor, int total});
+
+/// แปลงที่ขอบใหม่ทับซ้อน — `name` มีเฉพาะแปลงของชาวไร่คนเดียวกัน
+/// (backend ซ่อนชื่อแปลงคนอื่น); sqm/percent = พื้นที่ส่วนทับ
+typedef OverlapHit = ({String? name, double sqm, double percent});
 
 /// Decode /plots/map payload ใน background isolate — compute() ส่ง
 /// เฉพาะ String ข้ามได้ แล้วคืน Parcel[] กลับมา

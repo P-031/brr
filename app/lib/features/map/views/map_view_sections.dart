@@ -182,6 +182,18 @@ extension _MapViewSections on _MapBodyState {
               ),
             ),
           ],
+          // คำอธิบายสีแปลง — ข้างปุ่มฟิลเตอร์ เดิมอยู่คอลัมน์ขวา
+          const SizedBox(width: 10),
+          _guardTap(
+            GestureDetector(
+              onTap: _openLegend,
+              child: const MapButton(
+                icon: Iconsax.warning_2,
+                loading: false,
+                iconSize: 36,
+              ),
+            ),
+          ),
         ],
       ),
     ),
@@ -235,7 +247,7 @@ extension _MapViewSections on _MapBodyState {
         ],
         // ร่างในเครื่อง — โชว์เฉพาะตอนมีร่างจริง
         // (ไม่มีก็ไม่ต้องมีปุ่มให้กดเปล่า)
-        if (vm.parcels.any((p) => p.isDraft))
+        if (vm.parcels.any((p) => p.isDraft)) ...[
           _guardTap(
             GestureDetector(
               onTap: () => _openDrafts(vm),
@@ -245,6 +257,8 @@ extension _MapViewSections on _MapBodyState {
               ),
             ),
           ),
+          const SizedBox(height: 10),
+        ],
       ],
     ),
   );

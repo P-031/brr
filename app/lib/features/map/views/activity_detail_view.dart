@@ -19,6 +19,7 @@ import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/models/parcel_meta.dart';
 import 'package:brr/features/map/models/plot_detail.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
+import 'package:brr/features/map/widgets/add_photo_button.dart';
 import 'package:brr/features/map/widgets/fert_round_dialog.dart';
 import 'package:brr/features/map/widgets/unit_field.dart';
 
@@ -97,6 +98,10 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
   double _areaRai = 0;
   bool _saving = false;
   late final Future<FormOptions> _optionsFut = widget.vm.loadOptions();
+  // วันปลูกจากกิจกรรมที่บันทึกแล้ว (ครั้งที่ N ตามลำดับเวลา) —
+  // มีข้อมูล → ช่องวันที่ปลูกกลายเป็น dropdown เลือกจากรอบก่อน
+  late final Future<List<(DateTime, int)>> _plantedOptsFut =
+      _loadPlantedOptions();
 
   @override
   void initState() {
@@ -161,7 +166,39 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
         .map((r) => '${r.date}|${r.rate}|${r.npk}|${r.n}|${r.p}|${r.k}')
         .join(';'),
   ].join('|');
-  late final String _baseline;
+  // ไม่ใช่ final — วันปลูก prefill จากกิจกรรมเก่ามาแบบ async
+  // ต้องคำนวณ baseline ใหม่หลังค่าถูกเติม (ไม่งั้นกดย้อนเด้งเตือนฟรี)
+  late String _baseline;
+
+  /// วันปลูกที่เคยบันทึกในกิจกรรมรอบก่อน — key=วัน value=ครั้งที่
+  /// (เรียงเวลาเก่า→ใหม่, รวม local+backend ผ่าน activityDrafts)
+  /// กิจกรรมแรกของแปลงไม่มีของเก่า → list ว่าง → ช่องพิมพ์เดิม
+  Future<List<(DateTime, int)>> _loadPlantedOptions() async {
+    final acts = await widget.vm.activityDrafts();
+    final byDate = <DateTime, int>{};
+    // service คืนใหม่สุดก่อน — reversed = เก่าสุดก่อน = ครั้งที่ 1..
+    final ordered = acts.reversed.toList();
+    for (var i = 0; i < ordered.length; i++) {
+      final d = DateTime.tryParse(ordered[i].plantedAt ?? '');
+      if (d != null) {
+        byDate.putIfAbsent(
+          DateTime(d.year, d.month, d.day),
+          () => i + 1,
+        );
+      }
+    }
+    final list = [
+      for (final e in byDate.entries) (e.key, e.value),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+    // ฟอร์มใหม่ (ไม่ใช่แก้ร่าง) → เติมวันปลูกจากครั้งที่ 1 อัตโนมัติ
+    if (widget.draft == null && list.isNotEmpty && _plantedAt == null) {
+      final first = list.first.$1;
+      _plantedAt = first;
+      _dateCtrl.text = _fmtThai(first);
+      _baseline = _formSig();
+    }
+    return list;
+  }
 
   /// เปิดมาแก้ไขร่าง — เติมค่าที่เคยบันทึกกลับทุกช่อง
   /// (ร่างจากเวอร์ชันเก่า/ข้อมูลเสีย → ข้ามไปเปิดฟอร์มว่างแทนที่จะพัง)

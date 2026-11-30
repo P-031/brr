@@ -7,8 +7,10 @@ import 'package:provider/provider.dart';
 import 'package:brr/app_di.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/features/home/viewmodels/home_viewmodel.dart';
+import 'package:brr/features/map/viewmodels/drafts_viewmodel.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
 import 'package:brr/features/map/views/drafts_view.dart';
+import 'package:brr/features/map/views/queued_activities_view.dart';
 import 'package:brr/features/map/views/map_view.dart';
 import 'package:brr/features/notifications/viewmodels/notifications_viewmodel.dart';
 import 'package:brr/features/notifications/views/notifications_view.dart';
@@ -104,7 +106,10 @@ class _HomeBody extends StatelessWidget {
                     radius: 40,
                     backgroundColor: Colors.white,
                     backgroundImage: user?.photoPath != null
-                        ? appImageProvider(user!.photoPath!)
+                        ? ResizeImage(
+                            appImageProvider(user!.photoPath!),
+                            width: 320,
+                          )
                         : null,
                     // ไฟล์รูปถูกลบภายนอก → provider throw; กัน error
                     // spam แล้ว fallback เป็นวงกลมว่างเหมือนเดิม
@@ -158,6 +163,59 @@ class _HomeBody extends StatelessWidget {
                 ],
               ),
             ),
+          // กิจกรรมที่คิวไว้ตอนออฟไลน์รอส่งอัตโนมัติ — ขึ้นทันที
+          // ที่เข้าคิว หายเองตอน flush สำเร็จ; ไม่ให้ผู้ใช้เข้าใจ
+          // ผิดว่าข้อมูลขึ้น server แล้ว
+          ValueListenableBuilder<int>(
+            valueListenable: DraftsViewModel.queuedCountListenable,
+            builder: (_, queued, _) {
+              if (queued == 0) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Material(
+                  color: AppColors.goldLight,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    // กดเปิดหน้าคิว — เห็นว่าอะไรค้าง + ส่งตอนนี้ได้
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => QueuedActivitiesView(
+                          vm: createDraftsViewModel(context),
+                        ),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Iconsax.cloud_change,
+                            size: 16,
+                            color: AppColors.green,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'รอส่งอัตโนมัติ $queued รายการเมื่อออนไลน์',
+                            ),
+                          ),
+                          const Icon(
+                            Icons.chevron_right,
+                            size: 18,
+                            color: Colors.black45,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
           // menu
           Expanded(
             child: ListView(

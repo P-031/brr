@@ -186,6 +186,32 @@ void main() {
       await store.setActivitySubmitStatus(id, 'sent');
       expect(await store.queuedActivities(), isEmpty);
     });
+
+    test('queuedActivitiesCount notifier sync ตามสถานะ — chip home อัปเดต', () async {
+      await store.saveActivityDraft(plotId: 'p1', photoPaths: const []);
+      await store.saveActivityDraft(plotId: 'p1', photoPaths: const []);
+      expect(queuedActivitiesCount.value, 0);
+
+      final acts = await store.activitiesFor('p1');
+      await store.setActivitySubmitStatus('${acts[0]['id']}', 'queued');
+      expect(queuedActivitiesCount.value, 1);
+      // 'failed' ไม่นับเป็นคิวรอส่ง
+      await store.setActivitySubmitStatus('${acts[1]['id']}', 'failed');
+      expect(queuedActivitiesCount.value, 1);
+
+      // flush สำเร็จ → เลขหลุดทันที
+      await store.setActivitySubmitStatus('${acts[0]['id']}', 'sent');
+      expect(queuedActivitiesCount.value, 0);
+    });
+
+    test('ลบกิจกรรมที่คิวอยู่ → count ลดตาม', () async {
+      await store.saveActivityDraft(plotId: 'p1', photoPaths: const []);
+      final id = '${(await store.activitiesFor('p1')).first['id']}';
+      await store.setActivitySubmitStatus(id, 'queued');
+      expect(queuedActivitiesCount.value, 1);
+      await store.removeActivityDraft(id);
+      expect(queuedActivitiesCount.value, 0);
+    });
   });
 
   group('pendingEdits', () {

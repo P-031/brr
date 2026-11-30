@@ -195,10 +195,20 @@ class DraftsView extends StatelessWidget {
             Text('ดาวน์โหลดข้อมูลจุดเสี่ยง'),
           ],
         ),
-        content: const Text(
-          'คุณต้องการดาวน์โหลดหรืออัปเดต'
-          'ข้อมูลจุดเสี่ยงภัยพิบัติล่าสุดใช่หรือไม่',
-          style: TextStyle(fontSize: 19, height: 1.5),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              ' ดาวน์โหลด/อัปเดตข้อมูลจุดเสี่ยงภัยพิบัติลงเครื่อง',
+              style: TextStyle(fontSize: 18, height: 1.5),
+            ),
+            SizedBox(height: 12),
+            Text(
+              ' จุดเสี่ยงในเครื่องจะถูกรวมกับชุดล่าสุดจาก server',
+              style: TextStyle(fontSize: 19, height: 1.5),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -820,6 +830,7 @@ class _DraftDetailView extends StatelessWidget {
                           child: appFileImage(
                             path,
                             fit: BoxFit.cover,
+                            cacheWidth: 320,
                             errorBuilder: (_, _, _) => Container(
                               color: Colors.black12,
                               child: const Icon(

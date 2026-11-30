@@ -14,6 +14,7 @@ import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/models/parcel_meta.dart';
 import 'package:brr/features/map/models/plot_detail.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
+import 'package:brr/features/map/widgets/add_photo_button.dart';
 
 /// หน้า "ยืนยันแปลงข้ามปี" — การ์ดสรุปแปลง + เลือกปีเป้าหมาย +
 /// สถานะแปลง + ข้อเสนอแนะ + รูปถ่าย (สูงสุด 3)
@@ -523,9 +524,9 @@ class _ParcelConfirmViewState extends State<ParcelConfirmView> {
                                           radius: 11,
                                           backgroundColor: Colors.white,
                                           child: Icon(
-                                            Iconsax.close_circle,
+                                            Icons.close,
                                             size: 16,
-                                            color: Colors.black87,
+                                            color: Colors.red,
                                           ),
                                         ),
                                       ),
@@ -536,26 +537,9 @@ class _ParcelConfirmViewState extends State<ParcelConfirmView> {
                             ),
                           ],
                           const SizedBox(height: 12),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 46,
-                            child: OutlinedButton.icon(
-                              onPressed: _photos.length < _maxPhotos
-                                  ? _pickPhoto
-                                  : null,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.green,
-                                side: const BorderSide(color: AppColors.green),
-                              ),
-                              icon: const Icon(Iconsax.camera, size: 24),
-                              label: const Text(
-                                'เพิ่มรูปภาพ',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
+                          AddPhotoButton(
+                            onTap: _pickPhoto,
+                            enabled: _photos.length < _maxPhotos,
                           ),
                         ],
                       ),

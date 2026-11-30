@@ -9,6 +9,8 @@ import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
 import 'package:brr/features/map/views/failed_edits_view.dart';
 import 'package:brr/features/notifications/models/notification_item.dart';
 import 'package:brr/features/notifications/viewmodels/notifications_viewmodel.dart';
+import 'package:brr/features/parcel_status/views/parcel_status_view.dart';
+import 'package:brr/features/parcel_status/views/request_approval_view.dart';
 
 /// การแจ้งเตือน — list page ดึงจาก `GET /notifications`
 /// (เปิดหน้า = อ่านแล้ว badge เคลียร์)
@@ -174,20 +176,39 @@ class _NotificationTile extends StatelessWidget {
 
   final NotificationItem n;
 
+  /// แจ้งเตือนเรื่องคำขอ (มี requestId) กดเปิดหน้าคำขอเลย —
+  /// officer ไปหน้าตัดสิน, farmer ไปหน้าสถานะแปลงดูผล
+  void _open(BuildContext context) {
+    if (n.requestId == null) return;
+    final officer = sessionUser(context)?.isOfficer ?? false;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            officer ? const RequestApprovalView() : const ParcelStatusView(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Material(
         color: n.unread ? AppColors.goldLight : Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: n.unread ? AppColors.gold : Colors.grey.shade300,
-          width: 1.5,
-        ),
-      ),
-      child: Row(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: n.requestId == null ? null : () => _open(context),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: n.unread ? AppColors.gold : Colors.grey.shade300,
+                width: 1.5,
+              ),
+            ),
+            child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           CircleAvatar(
@@ -224,12 +245,27 @@ class _NotificationTile extends StatelessWidget {
               ],
             ),
           ),
-          if (n.unread)
-            const Padding(
-              padding: EdgeInsets.only(left: 8, top: 4),
-              child: CircleAvatar(radius: 5, backgroundColor: AppColors.gold),
+                if (n.requestId != null)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8, top: 4),
+                    child: Icon(
+                      Icons.chevron_right,
+                      color: Colors.black45,
+                      size: 26,
+                    ),
+                  )
+                else if (n.unread)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8, top: 4),
+                    child: CircleAvatar(
+                      radius: 5,
+                      backgroundColor: AppColors.gold,
+                    ),
+                  ),
+              ],
             ),
-        ],
+          ),
+        ),
       ),
     );
   }

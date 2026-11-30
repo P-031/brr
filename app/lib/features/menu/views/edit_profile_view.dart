@@ -148,9 +148,15 @@ class _EditProfileViewState extends State<EditProfileView> {
                       radius: 52,
                       backgroundColor: Colors.white,
                       backgroundImage: _photo != null
-                          ? appImageProvider(_photo!.path)
+                          ? ResizeImage(
+                              appImageProvider(_photo!.path),
+                              width: 320,
+                            )
                           : (user?.photoPath != null
-                                ? appImageProvider(user!.photoPath!)
+                                ? ResizeImage(
+                                    appImageProvider(user!.photoPath!),
+                                    width: 320,
+                                  )
                                 : null),
                       onBackgroundImageError:
                           _photo != null || user?.photoPath != null

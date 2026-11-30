@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'package:brr/core/services/api_client.dart';
+import 'package:brr/core/utils/fuzzy_search.dart';
 import 'package:brr/features/map/data/location_service.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
 import 'package:brr/features/map/data/satellite_thumb_service.dart';
@@ -243,10 +244,17 @@ class PlotActivitiesViewModel extends ChangeNotifier {
         .where((x) => x.isNotEmpty)
         .toSet()
         .toList();
-    if (tokens.length <= 1 || cursor != null) {
+    if (cursor != null) {
       return _fetchPlots(
         cursor: cursor,
         search: _search.isEmpty ? null : _search,
+      );
+    }
+    // คำเดียว — compact ตรงกับ token อยู่แล้ว เหลือแค่ fallback
+    // เผื่อพิมพ์ผิด (วรรณยุกต์/ไม่เว้นวรรค)
+    if (tokens.length <= 1) {
+      return _fetchPlotsWithFallback(
+        _search.isEmpty ? null : _search,
       );
     }
     return _fetchLoose(tokens, onPartial: onPartial);
@@ -266,6 +274,27 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     search: search,
   );
 
+  /// ค้นคำเดียว — ผลว่าง → ลอง variant เผื่อพิมพ์ผิดต่อ
+  /// ("อ่อย"→"อ้อย" / "แปลงบ"→"แปลง บ" server เทียบ ilike ดิบ
+  /// ไม่เจอ) merge เพจของทุก variant ที่เจอ
+  Future<PlotPage> _fetchPlotsWithFallback(String? search) async {
+    final page = await _fetchPlots(cursor: null, search: search);
+    if (page.items.isNotEmpty || search == null) return page;
+    final variants = thaiSearchVariants(search);
+    if (variants.isEmpty) return page;
+    final parts = await Future.wait([
+      for (final v in variants) _fetchPlots(cursor: null, search: v),
+    ]);
+    final seen = {for (final i in page.items) i.id};
+    final items = [...page.items];
+    for (final pg in parts) {
+      for (final i in pg.items) {
+        if (seen.add(i.id)) items.add(i);
+      }
+    }
+    return (items: items, nextCursor: null, total: items.length);
+  }
+
   /// ค้นหลายคำ — ผลคำตัดช่องว่างก่อน ต่อด้วยแปลงที่เจอทุกคำ
   /// (ไม่มี nextCursor เพราะผลมาจากหลาย query รวมกัน paginate
   /// ต่อไม่ได้ — ปกติผลค้นแคบอยู่แล้ว)
@@ -276,7 +305,7 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     void Function(PlotPage)? onPartial,
   }) async {
     final compact = _search.replaceAll(RegExp(r'\s+'), '');
-    final compactF = _fetchPlots(cursor: null, search: compact);
+    final compactF = _fetchPlotsWithFallback(compact);
     if (onPartial != null) {
       unawaited(
         compactF.then(
@@ -291,7 +320,7 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     }
     final pages = await Future.wait([
       compactF,
-      for (final tok in tokens.take(4)) _fetchPlots(cursor: null, search: tok),
+      for (final tok in tokens.take(4)) _fetchPlotsWithFallback(tok),
     ]);
     final items = <PlotListItem>[...pages.first.items];
     final seen = {for (final i in items) i.id};

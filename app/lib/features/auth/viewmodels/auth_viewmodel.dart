@@ -14,6 +14,7 @@ import 'package:brr/features/auth/data/avatar_store.dart';
 import 'package:brr/features/auth/data/session_store.dart';
 import 'package:brr/features/map/data/parcel_local_store.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
+import 'package:brr/features/map/viewmodels/drafts_viewmodel.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
 import 'package:brr/features/notifications/viewmodels/notifications_viewmodel.dart';
 
@@ -191,6 +192,7 @@ class AuthViewModel extends ChangeNotifier {
       await _store.save(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
+      unawaited(DraftsViewModel.seedQueuedCount());
     } on AuthException {
       // Server rejected the refresh token — really signed out.
       await _clear();
@@ -235,6 +237,7 @@ class AuthViewModel extends ChangeNotifier {
       await _remember(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
+      unawaited(DraftsViewModel.seedQueuedCount());
       // prewarm options ลงแคชเครื่อง — picker ในฟอร์มทั้งหมด
       // มีตัวเลือกพร้อมแม้ลงพื้นที่แล้วเน็ตหลุด
       unawaited(ParcelService(api).fetchOptions());
@@ -270,6 +273,7 @@ class AuthViewModel extends ChangeNotifier {
       await _remember(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
+      unawaited(DraftsViewModel.seedQueuedCount());
       unawaited(ParcelService(api).fetchOptions());
     } on AuthException {
       savedAccounts.removeWhere((a) => a.username == account.username);
@@ -334,6 +338,7 @@ class AuthViewModel extends ChangeNotifier {
       unawaited(svc.fetchOptions());
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
+      unawaited(DraftsViewModel.seedQueuedCount());
     }
   }
 
@@ -374,6 +379,7 @@ class AuthViewModel extends ChangeNotifier {
       // สด (login/resume/เน็ตกลับ) ไม่ต้องรอเปิดหน้าแจ้งเตือน
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
+      unawaited(DraftsViewModel.seedQueuedCount());
     } on AuthException {
       await _clear();
     } catch (_) {
