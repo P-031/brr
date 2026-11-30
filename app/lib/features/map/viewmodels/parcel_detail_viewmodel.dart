@@ -113,9 +113,16 @@ class ParcelDetailViewModel extends ChangeNotifier {
   Future<List<ActivityDraft>> activityDrafts() =>
       _service.activitiesFor(parcel.id);
 
-  /// ลบกิจกรรมในเครื่อง (+ รูปที่ persist ไว้ตามรายการ)
-  Future<void> removeActivityDraft(String id) =>
-      _service.removeActivityDraft(id);
+  /// ลบกิจกรรมในเครื่อง (+ รูปที่ persist ไว้ตามรายการ);
+  /// รายการที่ส่งขึ้น server แล้วคิว DELETE ตามหลังด้วย —
+  /// ส่ง draft ทั้งตัวมาเพราะ record ที่มาจาก server ล้วน
+  /// ไม่มี local entry ให้ค้น serverId/plotId เอง
+  Future<void> removeActivityDraft(ActivityDraft draft) =>
+      _service.removeActivityDraft(
+        draft.id,
+        serverId: draft.serverId,
+        plotId: draft.str('plotId'),
+      );
 
   /// นำส่งกิจกรรมร่างขึ้นระบบ — คืน true เมื่อออฟไลน์แล้วถูก
   /// คิวไว้ส่งอัตโนมัติ (UI แสดง "บันทึกไว้ส่งเมื่อออนไลน์" แทน
