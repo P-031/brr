@@ -182,18 +182,6 @@ extension _MapViewSections on _MapBodyState {
               ),
             ),
           ],
-          // คำอธิบายสีแปลง — ข้างปุ่มฟิลเตอร์ เดิมอยู่คอลัมน์ขวา
-          const SizedBox(width: 10),
-          _guardTap(
-            GestureDetector(
-              onTap: _openLegend,
-              child: const MapButton(
-                icon: Iconsax.warning_2,
-                loading: false,
-                iconSize: 36,
-              ),
-            ),
-          ),
         ],
       ),
     ),
@@ -259,6 +247,17 @@ extension _MapViewSections on _MapBodyState {
           ),
           const SizedBox(height: 10),
         ],
+        // คำอธิบายสีแปลง — ล่างสุดของคอลัมน์ขวา เดิมอยู่แถวช่องค้นหา
+        _guardTap(
+          GestureDetector(
+            onTap: _openLegend,
+            child: const MapButton(
+              icon: Iconsax.warning_2,
+              loading: false,
+              iconSize: 36,
+            ),
+          ),
+        ),
       ],
     ),
   );
