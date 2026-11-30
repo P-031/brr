@@ -58,9 +58,9 @@ metaRouter.get(
         fertilizerFormulas: labels("fertilizerFormulas"),
         canePlantModes,
         caneTypesByMode: Object.fromEntries(
-          canePlantModes.map((mode) => [mode, labels(`caneTypesByMode:${mode}`)]),
+          canePlantModes.map((mode : string) => [mode, labels(`caneTypesByMode:${mode}`)]),
         ),
-        projectCriteria: labels("projectCriteria").map((name) => ({
+        projectCriteria: labels("projectCriteria").map((name : string) => ({
           name,
           required: false,
           options: [] as string[],
