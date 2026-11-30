@@ -27,13 +27,13 @@ Future<void> showResultDialog(
         Text(
           title,
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
         ),
         if (message != null && message.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(
             message,
-            style: const TextStyle(fontSize: 16, color: Colors.black54),
+            style: const TextStyle(fontSize: 18),
           ),
         ],
         const SizedBox(height: 18),
@@ -41,10 +41,25 @@ Future<void> showResultDialog(
           width: double.infinity,
           child: FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('ตกลง', style: TextStyle(fontSize: 16)),
+            child: const Text('ตกลง', style: TextStyle(fontSize: 18)),
           ),
         ),
       ],
     ),
   ),
+);
+
+/// shortcut แจ้งผลการกระทำ — [err]==null = สำเร็จ (โชว์ [okMsg])
+/// ไม่งั้นโชว์ [failTitle] เป็นหัวข้อ + error เป็นบรรทัดรอง
+Future<void> showActionResult(
+  BuildContext context, {
+  String? err,
+  required String okMsg,
+  String? okDetail,
+  String failTitle = 'ทำรายการไม่สำเร็จ',
+}) => showResultDialog(
+  context,
+  success: err == null,
+  title: err == null ? okMsg : failTitle,
+  message: err ?? okDetail,
 );

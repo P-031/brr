@@ -15,6 +15,9 @@ class KeycloakConfig {
   static String get baseUrl {
     const fromEnv = String.fromEnvironment('KEYCLOAK_BASE_URL');
     if (fromEnv.isNotEmpty) return fromEnv;
+    // บน web defaultTargetPlatform เดา OS ของ browser ผิดได้ —
+    // web อยู่ host เดียวกับ Keycloak เสมอ (dev) ล็อก localhost ไว้
+    if (kIsWeb) return 'http://localhost:8080';
     return switch (defaultTargetPlatform) {
       TargetPlatform.android =>
         _isPhysicalDevice ? lanBaseUrl : 'http://10.0.2.2:8080',

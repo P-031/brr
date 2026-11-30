@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
@@ -8,9 +8,12 @@ import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/core/widgets/discard_guard.dart';
 import 'package:brr/core/widgets/image_source_sheet.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
+import 'package:brr/features/map/models/plot_detail.dart';
 import 'package:brr/features/map/views/activity_detail_view.dart';
-import 'package:brr/core/utils/json_safe.dart';
+import 'package:brr/features/map/widgets/add_photo_button.dart';
 
 /// หน้า "บันทึกกิจกรรม ครั้งที่ N" — เปิดจากการ์ดกิจกรรมใน
 /// info sheet: สรุปแปลง + ถ่ายรูป (สูงสุด 3) + ปุ่มบันทึก
@@ -80,13 +83,13 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
           const SizedBox(height: 14),
           const Text(
             'กรุณาเพิ่มรูปภาพก่อน',
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           const Text(
             'ต้องมีรูปภาพกิจกรรมอย่างน้อย 1 รูป\nก่อนบันทึก',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 16, color: Colors.black54),
+            style: TextStyle(fontSize: 19),
           ),
           const SizedBox(height: 18),
           SizedBox(
@@ -94,7 +97,7 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
             child: FilledButton(
               style: FilledButton.styleFrom(backgroundColor: AppColors.green),
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('ตกลง', style: TextStyle(fontSize: 16)),
+              child: const Text('ตกลง', style: TextStyle(fontSize: 18)),
             ),
           ),
         ],
@@ -135,12 +138,15 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
         detailPending: true,
       );
       if (mounted) {
-        Navigator.of(context).pop('บันทึกลงเครื่องแล้ว — รอกรอกรายละเอียด');
+        Navigator.of(context).pop('บันทึกลงเครื่องแล้ว\nรอกรอกรายละเอียด');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+        await showResultDialog(
+          context,
+          success: false,
+          title: 'บันทึกไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
         );
       }
     } finally {
@@ -195,24 +201,20 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
         backgroundColor: const Color(0xFFF4F4F4),
         appBar: brrAppBar(
           'บันทึก กิจกรรม ครั้งที่ $_activityNo',
-          subtitle: FutureBuilder<Map<String, dynamic>?>(
+          subtitle: FutureBuilder<PlotDetail?>(
             future: widget.vm.detail,
             builder: (context, snap) {
-              final meta =
-                  asStringMap(snap.data?['meta']) ?? p.meta ?? const {};
-              final cane = '${meta['caneType'] ?? ''}';
-              if (cane.isEmpty) return const SizedBox.shrink();
+              final cane = (snap.data?.meta ?? p.meta)?.caneType;
+              if (cane == null) return const SizedBox.shrink();
               return Text(cane);
             },
           ),
         ),
-        body: FutureBuilder<Map<String, dynamic>?>(
+        body: FutureBuilder<PlotDetail?>(
           future: widget.vm.detail,
           builder: (context, snap) {
-            final meta = asStringMap(snap.data?['meta']) ?? p.meta ?? const {};
-            final rawArea = snap.data?['area'];
-            final areaMap = rawArea is Map<String, dynamic> ? rawArea : null;
-            final rai = toDoubleOrNull(areaMap?['raiDecimal']) ?? p.areaRai;
+            final meta = snap.data?.meta ?? p.meta ?? const ParcelMeta();
+            final rai = snap.data?.area?.raiDecimal ?? p.areaRai;
             return ListView(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
               children: [
@@ -231,7 +233,7 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
                     children: [
                       _line(
                         'ปีการผลิต',
-                        '${meta['productionYear'] ?? p.productionYear ?? ''}',
+                        meta.productionYear ?? p.productionYear ?? '',
                       ),
                       _line('หมายเลขแปลง', p.plotCode),
                       _line('พื้นที่สำรวจ(ไร่)', rai.toStringAsFixed(2)),
@@ -282,8 +284,8 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
                               children: [
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(10),
-                                  child: Image.file(
-                                    File(_photos[i].path),
+                                  child: appFileImage(
+                                    _photos[i].path,
                                     width: 92,
                                     height: 92,
                                     cacheWidth: 184,
@@ -307,9 +309,9 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
                                       radius: 11,
                                       backgroundColor: Colors.white,
                                       child: Icon(
-                                        Iconsax.close_circle,
+                                        Icons.close,
                                         size: 16,
-                                        color: Colors.black87,
+                                        color: Colors.red,
                                       ),
                                     ),
                                   ),
@@ -320,29 +322,13 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
                         ),
                         const SizedBox(height: 12),
                       ],
-                      SizedBox(
-                        width: double.infinity,
+                      AddPhotoButton(
+                        onTap: _pickPhoto,
+                        enabled: _photos.length < _maxPhotos,
                         height: 50,
-                        child: OutlinedButton.icon(
-                          onPressed: _photos.length < _maxPhotos
-                              ? _pickPhoto
-                              : null,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.green,
-                            side: const BorderSide(color: Color(0xFFDDDDDD)),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                          icon: const Icon(Iconsax.camera, size: 22),
-                          label: const Text(
-                            'เพิ่มรูปภาพ',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
+                        fontSize: 17,
+                        iconSize: 22,
+                        borderColor: const Color(0xFFDDDDDD),
                       ),
                     ],
                   ),

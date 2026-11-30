@@ -26,8 +26,13 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
           if (!mounted) return;
           widget.onCovered?.call(_extent >= 0.99);
           if (saved != null) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(saved is String ? saved : 'บันทึกสำเร็จ')),
+            final text = saved is String ? saved : 'บันทึกสำเร็จ';
+            final i = text.indexOf('\n');
+            showResultDialog(
+              context,
+              success: true,
+              title: i < 0 ? text : text.substring(0, i),
+              message: i < 0 ? null : text.substring(i + 1),
             );
           }
           onReturn?.call();
@@ -70,7 +75,7 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
   /// บ้านชาวไร่ — dialog ข้อมูลที่อยู่ที่เกี่ยวข้องจาก backend
   /// (หมู่บ้าน/ตำบล/อำเภอ/จังหวัด) เฉพาะฟิลด์ที่มีค่าจริง
   void _farmerHome() {
-    final name = _ParcelInfoSheetState._str(_farmer?['displayName']);
+    final name = _farmer?.displayName;
     final rows = <(String, String)>[
       if (name != null) ('ชาวไร่', name),
       for (final (k, label) in const [
@@ -79,13 +84,18 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
         ('district', 'อำเภอ'),
         ('province', 'จังหวัด'),
       ])
-        if (_ParcelInfoSheetState._str(_meta[k]) != null) (label, _ParcelInfoSheetState._str(_meta[k])!),
+        if (_meta.str(k) != null) (label, _meta.str(k)!),
     ];
     showDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
-        icon: const Icon(Iconsax.home_2, color: AppColors.gold, size: 28),
-        title: const Text('บ้านชาวไร่'),
+        title: const Row(
+          children: [
+            Icon(Iconsax.home_2, color: AppColors.gold, size: 28),
+            SizedBox(width: 10),
+            Text('บ้านชาวไร่'),
+          ],
+        ),
         content: rows.isEmpty
             ? const Text('ยังไม่มีข้อมูลที่อยู่')
             : Column(
@@ -135,10 +145,7 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
   /// backend จะมี)
   Future<void> _call() async {
     final phone =
-        _ParcelInfoSheetState._str(_farmer?['phone']) ??
-        _ParcelInfoSheetState._str(_meta['phone']) ??
-        _ParcelInfoSheetState._str(_meta['farmerPhone']) ??
-        _ParcelInfoSheetState._str(_meta['tel']);
+        _farmer?.phone ?? _meta.phone;
     if (phone == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('ไม่มีเบอร์โทรที่บันทึกไว้')),
@@ -368,9 +375,11 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
     final saved = await showCutStatusSheet(context, vm: widget.vm);
     if (!mounted) return;
     if (saved == true) {
-      ScaffoldMessenger.of(
+      showResultDialog(
         context,
-      ).showSnackBar(const SnackBar(content: Text('บันทึกสถานะแปลงตัดแล้ว')));
+        success: true,
+        title: 'บันทึกสถานะแปลงตัดแล้ว',
+      );
     }
   }
 
@@ -379,9 +388,11 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
     final saved = await showPlotProjectSheet(context, vm: widget.vm);
     if (!mounted) return;
     if (saved == true) {
-      ScaffoldMessenger.of(
+      showResultDialog(
         context,
-      ).showSnackBar(const SnackBar(content: Text('บันทึกข้อมูลโครงการแล้ว')));
+        success: true,
+        title: 'บันทึกข้อมูลโครงการแล้ว',
+      );
     }
   }
 

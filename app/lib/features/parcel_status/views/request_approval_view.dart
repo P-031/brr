@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:provider/provider.dart';
 
+import 'package:brr/app_di.dart';
 import 'package:brr/core/theme/app_theme.dart';
+import 'package:brr/core/utils/fuzzy_search.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/parcel_status/models/plot_request.dart';
 import 'package:brr/features/parcel_status/viewmodels/parcel_status_viewmodel.dart';
@@ -19,7 +22,7 @@ class RequestApprovalView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (ctx) => ParcelStatusViewModel.forContext(ctx),
+      create: createParcelStatusViewModel,
       child: const _Body(),
     );
   }
@@ -39,6 +42,17 @@ class _BodyState extends State<_Body> {
   /// เรียงคำขอตามเวลาส่ง — ใหม่สุดก่อนเป็นค่าเริ่มต้น
   bool _newestFirst = true;
 
+  /// ค้นหาใน list — ชื่อแปลง/ผู้ส่ง/ประเภทคำขอ/ปีการผลิต
+  /// (looseContains ทนพิมพ์วรรณยุกต์ผิดเหมือนช่องค้นหาหน้าอื่น)
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   String _thaiDate(DateTime? d) {
     if (d == null) return '';
     final l = d.toLocal();
@@ -55,28 +69,40 @@ class _BodyState extends State<_Body> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20),
         title: const Text(
           'ยืนยันการตัดสิน',
-          style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
         ),
-        content: Text(
-          '$status คำขอ "${r.kindLabel}" ของแปลง ${r.plotName}\n\n'
-          'ตัดสินแล้วเปลี่ยนไม่ได้',
-          style: const TextStyle(fontSize: 16),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              ' $status คำขอ "${r.kindLabel}" ของแปลง ${r.plotName}',
+              style: const TextStyle(fontSize: 19, height: 1.5),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              ' ตัดสินแล้วเปลี่ยนไม่ได้',
+              style: TextStyle(fontSize: 19, height: 1.5),
+            ),
+          ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('ยกเลิก', style: TextStyle(fontSize: 16)),
+            child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: status == 'อนุมัติ'
                   ? AppColors.green
                   : Colors.red.shade700,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(status, style: const TextStyle(fontSize: 16)),
+            child: Text(status, style: const TextStyle(fontSize: 18)),
           ),
         ],
       ),
@@ -86,14 +112,20 @@ class _BodyState extends State<_Body> {
     try {
       await vm.decideRequest(r.id, status);
       if (mounted) {
-        ScaffoldMessenger.of(
+        await showResultDialog(
           context,
-        ).showSnackBar(SnackBar(content: Text('$status แล้ว — ${r.plotName}')));
+          success: true,
+          title: '$status แล้ว',
+          message: r.plotName,
+        );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+        await showResultDialog(
+          context,
+          success: false,
+          title: 'ตัดสินไม่สำเร็จ',
+          message: '$e'.replaceFirst('Exception: ', ''),
         );
       }
     } finally {
@@ -110,10 +142,74 @@ class _BodyState extends State<_Body> {
         final tb = b.createdAt ?? DateTime(0);
         return _newestFirst ? tb.compareTo(ta) : ta.compareTo(tb);
       });
+    final shown = _query.isEmpty
+        ? pending
+        : [
+            for (final r in pending)
+              if (looseContains(
+                '${r.plotName} ${r.requester ?? ''} ${r.kindLabel} '
+                '${r.productionYear ?? ''}',
+                _query,
+              ))
+                r,
+          ];
     return Scaffold(
       appBar: brrAppBar('อนุมัติคำขอ'),
       body: Column(
         children: [
+          // ช่องค้นหา — list คำขอยาวขึ้นเรื่อยๆ ค้นจากชื่อแปลง/
+          // ผู้ส่ง/ประเภทคำขอ/ปีการผลิต
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: TextField(
+              controller: _searchCtrl,
+              onChanged: (v) => setState(() => _query = v.trim()),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'ค้นหา ชื่อแปลง, ผู้ส่ง, ประเภทคำขอ',
+                hintStyle: const TextStyle(
+                  fontSize: 14,
+                  color: Colors.black38,
+                ),
+                prefixIcon: const Icon(
+                  Iconsax.search_normal_1,
+                  size: 24,
+                  color: AppColors.green,
+                ),
+                suffixIcon: _searchCtrl.text.isEmpty
+                    ? null
+                    : GestureDetector(
+                        onTap: () {
+                          _searchCtrl.clear();
+                          setState(() => _query = '');
+                          FocusScope.of(context).unfocus();
+                        },
+                        child: const Icon(
+                          Iconsax.close_circle5,
+                          size: 26,
+                          color: Colors.black45,
+                        ),
+                      ),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: AppColors.green,
+                    width: 1.5,
+                  ),
+                ),
+              ),
+            ),
+          ),
           // แถบเครื่องมือ — เรียงใหม่/เก่า + รีเฟรช
           // ชุดเดียวกับหน้าสถานะแปลง
           Padding(
@@ -148,21 +244,23 @@ class _BodyState extends State<_Body> {
                 ? const Center(child: CircularProgressIndicator())
                 : vm.requestsError != null
                 ? ErrorRetryView('โหลดรายการไม่สำเร็จ', onRetry: vm.load)
-                : pending.isEmpty
-                ? const Center(
+                : shown.isEmpty
+                ? Center(
                     child: Text(
-                      'ไม่มีคำขอรอตัดสิน',
-                      style: TextStyle(fontSize: 19),
+                      _query.isEmpty
+                          ? 'ไม่มีคำขอรอตัดสิน'
+                          : 'ไม่พบคำขอที่ค้นหา',
+                      style: const TextStyle(fontSize: 19),
                     ),
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.all(16),
-                    itemCount: pending.length,
+                    itemCount: shown.length,
                     itemBuilder: (context, i) => _ApproveCard(
-                      r: pending[i],
-                      busy: _busy.contains(pending[i].id),
-                      dateText: _thaiDate(pending[i].createdAt),
-                      onDecide: (status) => _decide(pending[i], status, vm),
+                      r: shown[i],
+                      busy: _busy.contains(shown[i].id),
+                      dateText: _thaiDate(shown[i].createdAt),
+                      onDecide: (status) => _decide(shown[i], status, vm),
                     ),
                   ),
           ),
@@ -205,8 +303,8 @@ class _ApproveCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            RichText(
-              text: TextSpan(
+            Text.rich(
+              TextSpan(
                 text: _landNo,
                 style: const TextStyle(
                   fontSize: 20,
@@ -329,15 +427,12 @@ class _ApproveCard extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: 100,
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 18, color: Colors.black87),
-          ),
+        Text(
+          label,
+          softWrap: false,
+          style: const TextStyle(fontSize: 18, color: Colors.black87),
         ),
-        const Text(':', style: TextStyle(fontSize: 18)),
-        const SizedBox(width: 8),
+        const Text(' : ', style: TextStyle(fontSize: 18)),
         Expanded(
           child: Text(
             value,

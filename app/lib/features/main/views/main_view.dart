@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/home/views/home_view.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
 import 'package:brr/features/menu/views/menu_view.dart';
@@ -39,10 +40,11 @@ class _MainViewState extends State<MainView> {
   void _onFailedEdits() {
     final n = FailedEditsViewModel.countListenable.value;
     if (n > _prevFailed && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('มีการแก้ไขที่ส่งไม่สำเร็จ — ตรวจสอบได้ในเมนู'),
-        ),
+      showResultDialog(
+        context,
+        success: false,
+        title: 'มีการแก้ไขที่ส่งไม่สำเร็จ',
+        message: 'ตรวจสอบได้ในเมนู',
       );
     }
     _prevFailed = n;

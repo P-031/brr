@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:brr/core/widgets/app_image.dart';
 
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
@@ -10,13 +10,18 @@ import 'package:brr/core/widgets/digit_formatter.dart';
 import 'package:brr/core/widgets/discard_guard.dart';
 import 'package:brr/core/widgets/image_source_sheet.dart';
 import 'package:brr/core/widgets/option_popup.dart';
+import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/core/widgets/thai_date_picker.dart';
 import 'package:brr/features/map/models/activity_calc.dart';
+import 'package:brr/features/map/models/activity_draft.dart';
+import 'package:brr/features/map/models/fert_round.dart';
 import 'package:brr/features/map/models/parcel.dart';
+import 'package:brr/features/map/models/parcel_meta.dart';
+import 'package:brr/features/map/models/plot_detail.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
+import 'package:brr/features/map/widgets/add_photo_button.dart';
 import 'package:brr/features/map/widgets/fert_round_dialog.dart';
 import 'package:brr/features/map/widgets/unit_field.dart';
-import 'package:brr/core/utils/json_safe.dart';
 
 part 'activity_detail_sections.dart';
 part 'activity_detail_widgets.dart';
@@ -40,7 +45,7 @@ class ActivityDetailView extends StatefulWidget {
 
   /// ร่างที่บันทึกไว้ในเครื่อง — มีค่าเมื่อเปิดมาแก้ไขจาก
   /// หน้า "นำส่งกิจกรรม" (prefill ทุกช่อง + บันทึกทับรายการเดิม)
-  final Map<String, dynamic>? draft;
+  final ActivityDraft? draft;
 
   @override
   State<ActivityDetailView> createState() => _ActivityDetailViewState();
@@ -93,12 +98,16 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
   double _areaRai = 0;
   bool _saving = false;
   late final Future<FormOptions> _optionsFut = widget.vm.loadOptions();
+  // วันปลูกจากกิจกรรมที่บันทึกแล้ว (ครั้งที่ N ตามลำดับเวลา) —
+  // มีข้อมูล → ช่องวันที่ปลูกกลายเป็น dropdown เลือกจากรอบก่อน
+  late final Future<List<(DateTime, int)>> _plantedOptsFut =
+      _loadPlantedOptions();
 
   @override
   void initState() {
     super.initState();
     // prefill กลุ่มอ้อยจากข้อมูลแปลงถ้ามี
-    _caneGroup = widget.vm.parcel.meta?['caneGroup']?.toString();
+    _caneGroup = widget.vm.parcel.meta?.caneGroup;
     _photos.addAll(widget.photoPaths.take(3));
     _prefillDraft();
     _recoverLostPhoto();
@@ -157,7 +166,39 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
         .map((r) => '${r.date}|${r.rate}|${r.npk}|${r.n}|${r.p}|${r.k}')
         .join(';'),
   ].join('|');
-  late final String _baseline;
+  // ไม่ใช่ final — วันปลูก prefill จากกิจกรรมเก่ามาแบบ async
+  // ต้องคำนวณ baseline ใหม่หลังค่าถูกเติม (ไม่งั้นกดย้อนเด้งเตือนฟรี)
+  late String _baseline;
+
+  /// วันปลูกที่เคยบันทึกในกิจกรรมรอบก่อน — key=วัน value=ครั้งที่
+  /// (เรียงเวลาเก่า→ใหม่, รวม local+backend ผ่าน activityDrafts)
+  /// กิจกรรมแรกของแปลงไม่มีของเก่า → list ว่าง → ช่องพิมพ์เดิม
+  Future<List<(DateTime, int)>> _loadPlantedOptions() async {
+    final acts = await widget.vm.activityDrafts();
+    final byDate = <DateTime, int>{};
+    // service คืนใหม่สุดก่อน — reversed = เก่าสุดก่อน = ครั้งที่ 1..
+    final ordered = acts.reversed.toList();
+    for (var i = 0; i < ordered.length; i++) {
+      final d = DateTime.tryParse(ordered[i].plantedAt ?? '');
+      if (d != null) {
+        byDate.putIfAbsent(
+          DateTime(d.year, d.month, d.day),
+          () => i + 1,
+        );
+      }
+    }
+    final list = [
+      for (final e in byDate.entries) (e.key, e.value),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+    // ฟอร์มใหม่ (ไม่ใช่แก้ร่าง) → เติมวันปลูกจากครั้งที่ 1 อัตโนมัติ
+    if (widget.draft == null && list.isNotEmpty && _plantedAt == null) {
+      final first = list.first.$1;
+      _plantedAt = first;
+      _dateCtrl.text = _fmtThai(first);
+      _baseline = _formSig();
+    }
+    return list;
+  }
 
   /// เปิดมาแก้ไขร่าง — เติมค่าที่เคยบันทึกกลับทุกช่อง
   /// (ร่างจากเวอร์ชันเก่า/ข้อมูลเสีย → ข้ามไปเปิดฟอร์มว่างแทนที่จะพัง)
@@ -169,21 +210,18 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
     } catch (_) {}
   }
 
-  void _fillDraft(Map<String, dynamic> d) {
-    String s(String k) => '${d[k] ?? ''}';
+  void _fillDraft(ActivityDraft d) {
+    String s(String k) => d.str(k) ?? '';
     void fill(TextEditingController c, String k) {
       final v = s(k);
       if (v.isNotEmpty) c.text = v;
     }
 
-    String? e(String k) {
-      final v = s(k);
-      return v.isEmpty ? null : v;
-    }
+    String? e(String k) => d.str(k);
 
     // bool จากข้อมูลเครื่อง — ผิดชนิด (เช่น ร่างเวอร์ชันเก่าเก็บเป็น
     // "true" string) → null แทนที่จะ throw ลาก prefill ทั้งชุดหาย
-    bool? b(String k) => d[k] is bool ? d[k] as bool : null;
+    bool? b(String k) => d.boolOf(k);
 
     final planted = DateTime.tryParse(s('plantedAt'));
     if (planted != null) {
@@ -197,23 +235,7 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
     fill(_pCtrl, 'npkP');
     fill(_kCtrl, 'npkK');
     _mpiApplied = b('mpiApplied');
-    final roundsRaw = d['fertilizerRounds'];
-    if (roundsRaw is List) {
-      for (final r in roundsRaw) {
-        if (r is! Map) continue;
-        final m = Map<String, dynamic>.from(r);
-        _rounds.add(
-          FertRound(
-            date: DateTime.tryParse('${m['date']}'),
-            rate: '${m['rate'] ?? ''}',
-            npk: '${m['npk'] ?? ''}',
-            n: '${m['npkN'] ?? ''}',
-            p: '${m['npkP'] ?? ''}',
-            k: '${m['npkK'] ?? ''}',
-          ),
-        );
-      }
-    }
+    _rounds.addAll(d.fertilizerRounds);
     _organicType = e('organicFertilizerType');
     fill(_organicRateCtrl, 'organicRate');
     _organicDate = DateTime.tryParse(s('organicDate'));
@@ -248,15 +270,14 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
     fill(_cutLossKgCtrl, 'cutLossKgPerRai');
     fill(_cutLossTonCtrl, 'cutLossTons');
     _cutLossReason = e('cutLossReason');
-    _seedCane = d['seedCane'] == true;
+    _seedCane = d.seedCane;
     fill(_seedNoteCtrl, 'seedCaneNote');
     fill(_suggestionCtrl, 'suggestion');
     // รูปที่ persist ไว้ตอนบันทึกร่าง — ใช้ของร่างแทน photoPaths
-    final draftPhotos = d['photos'];
-    if (draftPhotos is List && draftPhotos.isNotEmpty) {
+    if (d.photos.isNotEmpty) {
       _photos
         ..clear()
-        ..addAll([for (final p in draftPhotos) '$p'].take(3));
+        ..addAll(d.photos.take(3));
     }
   }
 
@@ -370,14 +391,12 @@ class _ActivityDetailViewState extends State<ActivityDetailView> {
       child: Scaffold(
         backgroundColor: const Color(0xFFF4F4F4),
         appBar: brrAppBar('บันทึกกิจกรรม ครั้งที่ ${widget.activityNo}'),
-        body: FutureBuilder<Map<String, dynamic>?>(
+        body: FutureBuilder<PlotDetail?>(
           future: widget.vm.detail,
           builder: (context, snap) {
-            final meta = asStringMap(snap.data?['meta']) ?? p.meta ?? const {};
-            final rawArea = snap.data?['area'];
-            final areaMap = rawArea is Map<String, dynamic> ? rawArea : null;
-            final rai = _areaRai =
-                toDoubleOrNull(areaMap?['raiDecimal']) ?? p.areaRai;
+            final detail = snap.data;
+            final meta = detail?.meta ?? p.meta ?? const ParcelMeta();
+            final rai = _areaRai = detail?.area?.raiDecimal ?? p.areaRai;
             final cards = <Widget>[
               _summaryCard(meta, rai),
               const SizedBox(height: 14),

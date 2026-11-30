@@ -1,5 +1,4 @@
-import 'package:flutter/widgets.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:brr/features/auth/models/user_profile.dart';
 import 'package:brr/features/auth/viewmodels/auth_viewmodel.dart';
@@ -11,11 +10,6 @@ class HomeViewModel extends ChangeNotifier {
   HomeViewModel(AuthViewModel auth) : _auth = auth {
     _auth.addListener(notifyListeners);
   }
-
-  /// หยิบ AuthViewModel จาก Provider ที่ root — view ไม่ต้อง
-  /// เห็น VM ข้าม feature (pattern เดียวกับ forContext ทั้งแอป)
-  factory HomeViewModel.forContext(BuildContext context) =>
-      HomeViewModel(context.read<AuthViewModel>());
 
   final AuthViewModel _auth;
 

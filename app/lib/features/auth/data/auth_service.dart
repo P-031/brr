@@ -148,7 +148,10 @@ class AuthService {
     final client = http.Client();
     try {
       final req = http.Request('GET', uri)..followRedirects = false;
-      await client.send(req);
+      // best-effort + timeout — จบ session ฝั่ง server ไม่สำเร็จ
+      // (Keycloak ล่ม/เน็ตหลุด) ไม่ควรลาก caller ค้างรอ
+      await client.send(req).timeout(const Duration(seconds: 15));
+    } catch (_) {
     } finally {
       client.close();
     }

@@ -5,20 +5,8 @@ import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/digit_formatter.dart';
 import 'package:brr/core/widgets/option_popup.dart';
 import 'package:brr/core/widgets/thai_date_picker.dart';
+import 'package:brr/features/map/models/fert_round.dart';
 import 'package:brr/features/map/widgets/unit_field.dart';
-
-/// รอบการใส่ปุ๋ยหนึ่งรอบ — ค่าที่กรอกจาก [ FertRoundDialog ]
-/// `npk` = ข้อความสูตรปุ๋ยที่แสดง (ชื่อสินค้า หรือ N-P-K)
-class FertRound {
-  FertRound({this.date, this.rate, this.npk, this.n, this.p, this.k});
-
-  final DateTime? date;
-  final String? rate;
-  final String? npk;
-  final String? n;
-  final String? p;
-  final String? k;
-}
 
 /// Dialog กรอกรอบใส่ปุ๋ย — วันที่ใส่ / อัตรา / สูตรปุ๋ย (เลือกจาก
 /// `/meta/options → fertilizerFormulas` + "อื่น ๆ") + ช่อง N-P-K

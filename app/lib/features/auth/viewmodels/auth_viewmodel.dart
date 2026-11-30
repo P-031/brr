@@ -14,6 +14,7 @@ import 'package:brr/features/auth/data/avatar_store.dart';
 import 'package:brr/features/auth/data/session_store.dart';
 import 'package:brr/features/map/data/parcel_local_store.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
+import 'package:brr/features/map/viewmodels/drafts_viewmodel.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
 import 'package:brr/features/notifications/viewmodels/notifications_viewmodel.dart';
 
@@ -55,6 +56,14 @@ class AuthViewModel extends ChangeNotifier {
   bool get isAuthenticated => _status == AuthStatus.authenticated;
   bool get isBusy => _status == AuthStatus.authenticating;
   String? get error => _error;
+
+  /// ล้าง error เมื่อผู้ใช้เริ่มแก้ข้อมูลในช่อง — ให้กรอบแดง/
+  /// แจ้งเตือนหายไปโดยไม่ต้องรอ submit รอบถัดไป
+  void clearError() {
+    if (_error == null) return;
+    _error = null;
+    notifyListeners();
+  }
 
   /// Which login field the error belongs to ('username'/'password').
   /// TODO: populated from backend/Keycloak field-error details later;
@@ -183,6 +192,7 @@ class AuthViewModel extends ChangeNotifier {
       await _store.save(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
+      unawaited(DraftsViewModel.seedQueuedCount());
     } on AuthException {
       // Server rejected the refresh token — really signed out.
       await _clear();
@@ -227,6 +237,10 @@ class AuthViewModel extends ChangeNotifier {
       await _remember(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
+      unawaited(DraftsViewModel.seedQueuedCount());
+      // prewarm options ลงแคชเครื่อง — picker ในฟอร์มทั้งหมด
+      // มีตัวเลือกพร้อมแม้ลงพื้นที่แล้วเน็ตหลุด
+      unawaited(ParcelService(api).fetchOptions());
     } on AuthException catch (e) {
       _status = AuthStatus.unauthenticated;
       _error = e.message;
@@ -259,6 +273,8 @@ class AuthViewModel extends ChangeNotifier {
       await _remember(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
+      unawaited(DraftsViewModel.seedQueuedCount());
+      unawaited(ParcelService(api).fetchOptions());
     } on AuthException {
       savedAccounts.removeWhere((a) => a.username == account.username);
       _store.saveAccounts(savedAccounts);
@@ -292,6 +308,9 @@ class AuthViewModel extends ChangeNotifier {
     // server-side, or saved accounts' refresh tokens would die too
     // and the account picker on the login screen would be useless.
     await _clear();
+    // ตัด keep-alive socket ของ session เก่า — client สร้างใหม่
+    // lazy รอบถัดไป service ที่ถือ api เดิมยังใช้ได้
+    api.close();
     // badge "ดูแล้ว" เป็นสถานะตามผู้ใช้ — ล้างไม่ให้คนถัดไปบนเครื่อง
     // เดียวกันเห็น badge ตามการดูของคนก่อน (ร่าง/คิวส่งไม่แตะ)
     unawaited(ParcelService.clearActivitySeen());
@@ -316,8 +335,10 @@ class AuthViewModel extends ChangeNotifier {
       final svc = ParcelService(api);
       unawaited(svc.flushPendingEdits());
       unawaited(svc.flushQueuedActivities());
+      unawaited(svc.fetchOptions());
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
+      unawaited(DraftsViewModel.seedQueuedCount());
     }
   }
 
@@ -353,10 +374,12 @@ class AuthViewModel extends ChangeNotifier {
       final svc = ParcelService(api);
       unawaited(svc.flushPendingEdits());
       unawaited(svc.flushQueuedActivities());
+      unawaited(svc.fetchOptions());
       // badge กระดิ่ง — รีเฟรชจำนวนยังไม่อ่านทุกครั้งที่ session
       // สด (login/resume/เน็ตกลับ) ไม่ต้องรอเปิดหน้าแจ้งเตือน
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
+      unawaited(DraftsViewModel.seedQueuedCount());
     } on AuthException {
       await _clear();
     } catch (_) {

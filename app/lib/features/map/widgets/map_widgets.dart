@@ -6,10 +6,16 @@ import 'package:brr/core/theme/app_theme.dart';
 
 /// White circular map-control button (map type / compass / GPS).
 class MapButton extends StatelessWidget {
-  const MapButton({required this.icon, required this.loading, super.key});
+  const MapButton({
+    required this.icon,
+    required this.loading,
+    this.iconSize = 28,
+    super.key,
+  });
 
   final IconData icon;
   final bool loading;
+  final double iconSize;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +36,7 @@ class MapButton extends StatelessWidget {
                 color: AppColors.green,
               ),
             )
-          : Icon(icon, color: AppColors.green, size: 28),
+          : Icon(icon, color: AppColors.green, size: iconSize),
     );
   }
 }
