@@ -309,6 +309,92 @@ extension _MapInteractions on _MapBodyState {
     );
   }
 
+  /// sheet คำอธิบายสีแปลง — polygon ทาสีตามสถานะจุดเสี่ยงแต่ไม่มี
+  /// ที่ไหนบอกความหมาย; สีดึงจาก riskChipStyle ตัวเดียวกับ
+  /// _parcelColors/chip ใน info sheet → เปลี่ยนสีที่เดียว legend ตาม
+  void _openLegend() {
+    // (swatch สี, icon, label) — ลำดับตามที่ผู้ใช้เจอบ่อยสุดก่อน
+    final entries = <(Color, Color, IconData, String)>[
+      (
+        AppColors.purple.withValues(alpha: 0.3),
+        AppColors.purple,
+        Iconsax.map_1,
+        'แปลงที่บันทึกแล้ว',
+      ),
+      for (final (type, label) in [
+        ('น้ำท่วม', 'จุดเสี่ยง — น้ำท่วม'),
+        ('แห้งแล้ง', 'จุดเสี่ยง — แห้งแล้ง'),
+        ('50-50', 'จุดเสี่ยง — น้ำท่วม/แห้งแล้ง 50-50'),
+        ('อื่น', 'จุดเสี่ยง — ประเภทอื่น'),
+      ])
+        () {
+          final (icon, bg, fg) = riskChipStyle(type);
+          return (bg.withValues(alpha: 0.6), fg, icon, label);
+        }(),
+      if (!widget.parcelBrowser)
+        (
+          AppColors.pink.withValues(alpha: 0.2),
+          AppColors.pink,
+          Iconsax.edit_2,
+          'ขอบที่กำลังวาด',
+        ),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.black26,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'ความหมายสีแปลง',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              for (final (fill, stroke, icon, label) in entries)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      // swatch เหมือน polygon จริง — พื้นจาง + ขอบเข้ม
+                      Container(
+                        width: 28,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          color: fill,
+                          border: Border.all(color: stroke, width: 2),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Icon(icon, size: 18, color: stroke),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: const TextStyle(fontSize: 16),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Saved-parcel polygon set — identical [renderableParcels] list
   /// instance หมายถึงข้อมูล/กรอบ/filter ไม่เปลี่ยน ใช้ชุดเดิมได้เลย
   /// (กัน allocate Polygon ใหม่หลายพันตัวทุก GPS fix)
@@ -336,17 +422,20 @@ extension _MapInteractions on _MapBodyState {
           }(),
       };
     }
+    // ไม่มีขอบที่กำลังวาด → คืน cache เดิมตรงๆ ไม่ copy Set พันตัว
+    // ทุก build (ทุก GPS fix/notify) — ชุดเดิมทำให้ plugin diff ว่าง
+    // ไม่ส่งอะไรข้าม platform channel เลย
+    if (vm.draft.length < 3) return _polyCache;
     return {
       ..._polyCache,
       // ขอบที่กำลังวาด — ชมพูทั้งหมดตอนเดินวัด/ปักหมุด (ตัวเดียว ถูกมาก)
-      if (vm.draft.length >= 3)
-        Polygon(
-          polygonId: const PolygonId('draft'),
-          points: [for (final x in vm.draft) _MapBodyState._ll(x)],
-          fillColor: AppColors.pink.withValues(alpha: 0.2),
-          strokeColor: AppColors.pink,
-          strokeWidth: 3,
-        ),
+      Polygon(
+        polygonId: const PolygonId('draft'),
+        points: [for (final x in vm.draft) _MapBodyState._ll(x)],
+        fillColor: AppColors.pink.withValues(alpha: 0.2),
+        strokeColor: AppColors.pink,
+        strokeWidth: 3,
+      ),
     };
   }
 

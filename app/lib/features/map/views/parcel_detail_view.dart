@@ -143,6 +143,7 @@ class ParcelDetailView extends StatelessWidget {
                                   height: 170,
                                   width: double.infinity,
                                   fit: BoxFit.cover,
+                                  cacheWidth: 800,
                                   errorBuilder: (_, _, _) =>
                                       _photoPlaceholder(),
                                 );

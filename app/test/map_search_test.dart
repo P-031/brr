@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:brr/core/utils/fuzzy_search.dart';
 import 'package:brr/features/map/data/location_service.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
 import 'package:brr/features/map/models/parcel.dart';
@@ -139,6 +140,43 @@ void main() {
       vm.setSearchQuery('สะเดา คำที่ไม่มี');
       expect(vm.searchSuggestions, isEmpty);
       vm.dispose();
+    });
+
+    test('ทนวรรณยุกต์ผิด — "อ่อย" เจอ "อ้อย"', () {
+      const p = Parcel(
+        id: 'w3',
+        name: 'แปลงอ้อย บ้านสี่เหลี่ยม',
+        points: [LatLng(15, 103), LatLng(15.01, 103), LatLng(15, 103.01)],
+      );
+      final vm = _vm(parcels: [p]);
+      vm.setSearchQuery('แปลงอ่อยบ้านสี่เหลี่ยม');
+      expect(vm.searchSuggestions.map((x) => x.id), contains('w3'));
+      vm.dispose();
+    });
+  });
+
+  group('thaiSearchVariants — variant เผื่อพิมพ์ผิดฝั่ง server', () {
+    test('พิมพ์ติดกัน "แปลงบ" → มี "แปลง บ"', () {
+      expect(thaiSearchVariants('แปลงบ'), contains('แปลง บ'));
+    });
+
+    test('ผิดทั้งวรรณยุกต์+ช่องว่าง → "แปลงอ้อย บ้านสี่เหลี่ยม" ไม่โดน cap', () {
+      expect(
+        thaiSearchVariants('แปลงอ่อยบ้านสี่เหลี่ยม'),
+        contains('แปลงอ้อย บ้านสี่เหลี่ยม'),
+      );
+    });
+
+    test('พิมพ์เผลอเว้น "แปลง บ้าน" → "แปลงบ้าน" มาก่อน', () {
+      expect(thaiSearchVariants('แปลง บ้าน').first, 'แปลงบ้าน');
+    });
+
+    test('ไม่มีตัวเดิมใน list + ไม่เกิน cap', () {
+      for (final q in ['แปลงบ', 'แปลงอ่อยบ้านสี่เหลี่ยม', 'ดาวดาว']) {
+        final vs = thaiSearchVariants(q);
+        expect(vs, isNot(contains(q)));
+        expect(vs.length, lessThanOrEqualTo(14));
+      }
     });
   });
 

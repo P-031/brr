@@ -878,7 +878,7 @@ class ParcelService {
       final compact = t.replaceAll(RegExp(r'\s+'), '');
       final tokens =
           t.split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toSet().toList();
-      final compactF = _searchPlotsOnce(compact);
+      final compactF = _searchPlotsOnceWithFallback(compact);
       if (onPartial != null) {
         unawaited(
           compactF.then(
@@ -894,7 +894,8 @@ class ParcelService {
       final results = await Future.wait([
         compactF,
         if (tokens.length > 1)
-          for (final tok in tokens.take(4)) _searchPlotsOnce(tok),
+          for (final tok in tokens.take(4))
+            _searchPlotsOnceWithFallback(tok),
       ]);
       final out = <Parcel>[...results.first];
       if (tokens.length > 1) {
@@ -921,6 +922,21 @@ class ParcelService {
         ))
           p,
     ];
+  }
+
+  /// ค้นคำเดียว — ผลว่าง → ลอง variant เผื่อพิมพ์ผิดต่อ (คนพิมพ์
+  /// "อ่อย" แทน "อ้อย" หรือพิมพ์ติดกันไม่เว้นวรรค "แปลงบ" — server
+  /// เทียบ ilike ดิบไม่เจอ ต้องยิงทางเลือกเอง; ไม่มี variant ที่
+  /// น่าจะเป็น = ไม่เสีย query)
+  Future<List<Parcel>> _searchPlotsOnceWithFallback(String q) async {
+    final first = await _searchPlotsOnce(q);
+    if (first.isNotEmpty) return first;
+    final variants = thaiSearchVariants(q);
+    if (variants.isEmpty) return first;
+    final parts = await Future.wait([
+      for (final v in variants) _searchPlotsOnce(v),
+    ]);
+    return [for (final p in parts) ...p];
   }
 
   /// ยิง `/plots?search=` ครั้งเดียวต่อ 1 คำค้น — แยกออกมาให้

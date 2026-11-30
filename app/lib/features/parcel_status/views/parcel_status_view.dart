@@ -387,6 +387,10 @@ class _RequestCard extends StatelessWidget {
                     'ปีการผลิต ${r.productionYear}',
                     style: TextStyle(fontSize: 16, color: Colors.grey.shade700),
                   ),
+                Text(
+                  _thaiDate(r.createdAt),
+                  style: TextStyle(fontSize: 16, color: Colors.grey.shade700),
+                ),
                 if (r.farmerName != null)
                   Text(
                     'ชาวไร่ ${r.farmerName}',
@@ -401,13 +405,8 @@ class _RequestCard extends StatelessWidget {
                 Text(
                   [
                     if (r.requester != null) 'โดย ${r.requester}',
-                    _thaiDate(r.createdAt),
+                    r.kindLabel,
                   ].where((s) => s.isNotEmpty).join('  •  '),
-                  style: TextStyle(fontSize: 16, color: Colors.grey.shade700),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  r.kindLabel,
                   style: TextStyle(fontSize: 16, color: Colors.grey.shade700),
                 ),
               ],

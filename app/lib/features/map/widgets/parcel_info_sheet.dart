@@ -278,12 +278,26 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                 // (รองรับอนาคต backend มีฟิลด์รหัส/เกรดจริงแยก)
                 Row(
                   children: [
-                    Text(
-                      'หมายเลขแปลง : ${plotCode ?? '—'}',
-                      style: const TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black87,
+                    Text.rich(
+                      TextSpan(
+                        text: 'หมายเลขแปลง : ',
+                        style: const TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.black87,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: plotCode ?? '—',
+                            // สีฟ้าเหมือนค่า highlight ในตาราง — บอกว่า
+                            // คัดลอกได้ (ปุ่ม copy ข้างๆ)
+                            style: TextStyle(
+                              color: plotCode != null
+                                  ? AppColors.sky
+                                  : Colors.black87,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     if (plotCode != null)
@@ -300,8 +314,8 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                         },
                         icon: const Icon(
                           Iconsax.copy,
-                          size: 20,
-                          color: AppColors.green,
+                          size: 24,
+                          color: AppColors.sky,
                         ),
                       ),
                   ],
@@ -310,12 +324,22 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                 // พิกัดกลางแปลง + ปุ่มก็อป — เอาไปวางใน Maps/Line ได้
                 Row(
                   children: [
-                    Text(
-                      'พิกัด : ${p.center.latitude.toStringAsFixed(5)}, '
-                      '${p.center.longitude.toStringAsFixed(5)}',
-                      style: const TextStyle(
-                        fontSize: 14.5,
-                        color: Colors.black54,
+                    Text.rich(
+                      TextSpan(
+                        text: 'พิกัด : ',
+                        style: const TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.black87,
+                        ),
+                        children: [
+                          TextSpan(
+                            text:
+                                '${p.center.latitude.toStringAsFixed(5)}, '
+                                '${p.center.longitude.toStringAsFixed(5)}',
+                            style: const TextStyle(color: AppColors.sky),
+                          ),
+                        ],
                       ),
                     ),
                     IconButton(
@@ -336,8 +360,8 @@ class _ParcelInfoSheetState extends State<_ParcelInfoSheet> {
                       },
                       icon: const Icon(
                         Iconsax.copy,
-                        size: 18,
-                        color: AppColors.green,
+                        size: 24,
+                        color: AppColors.sky,
                       ),
                     ),
                   ],

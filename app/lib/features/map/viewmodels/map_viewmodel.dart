@@ -263,9 +263,33 @@ class MapViewModel extends ChangeNotifier {
   /// filter เปลี่ยนจริง (GPS fix ตอนเดินวัดไม่ต้อง filter 30k ซ้ำทุกเฟรม)
   List<Parcel>? _renderCache;
 
+  /// ชุดที่คำนวณล่าสุด (ไม่ถูก invalidate ล้าง) — ใช้เทียบผลรอบใหม่:
+  /// เนื้อหา parcel instance เดิมเป๊ะ → คืน list เดิม ทำให้ _polygons
+  /// ของ view ผ่าน identical() ไม่ต้องสร้าง Polygon พันตัวแล้วส่งข้าม
+  /// platform channel ทุก camera idle (ต้นตอ ANR บนเครื่องอ่อน)
+  List<Parcel>? _lastComputed;
+
   void _invalidateRender() => _renderCache = null;
 
   List<Parcel> get renderableParcels => _renderCache ??= _computeRenderable();
+
+  /// เนื้อหาเท่าชุดเดิม (parcel instance เดิมเป๊ะตามลำดับ) → คืน
+  /// list instance เดิม — polygon set ฝั่ง view cache-hit ไม่
+  /// rebuild (กัน platform-channel churn ทุก camera idle)
+  List<Parcel> _memo(List<Parcel> out) {
+    final prev = _lastComputed;
+    if (prev != null && prev.length == out.length) {
+      var same = true;
+      for (var i = 0; i < out.length; i++) {
+        if (!identical(prev[i], out[i])) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return prev;
+    }
+    return _lastComputed = out;
+  }
 
   List<Parcel> _computeRenderable() {
     final vis = visibleParcels;
@@ -276,7 +300,7 @@ class MapViewModel extends ChangeNotifier {
             for (final p in vis)
               if (p.isDraft || p.intersectsBox(vb.w, vb.s, vb.e, vb.n)) p,
           ];
-    if (inView.length <= _maxRenderedParcels) return inView;
+    if (inView.length <= _maxRenderedParcels) return _memo(inView);
     final drafts = inView.where((p) => p.isDraft).toList();
     final rest = inView.where((p) => !p.isDraft).toList();
     if (vb != null) {
@@ -293,7 +317,7 @@ class MapViewModel extends ChangeNotifier {
 
       rest.sort((a, b) => d2(a).compareTo(d2(b)));
     }
-    return [...drafts, ...rest.take(_maxRenderedParcels)];
+    return _memo([...drafts, ...rest.take(_maxRenderedParcels)]);
   }
 
   void setSearchQuery(String q) {

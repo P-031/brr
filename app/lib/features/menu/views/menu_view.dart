@@ -51,7 +51,10 @@ class _MenuBody extends StatelessWidget {
                     radius: 32,
                     backgroundColor: Colors.white,
                     backgroundImage: user?.photoPath != null
-                        ? appImageProvider(user!.photoPath!)
+                        ? ResizeImage(
+                            appImageProvider(user!.photoPath!),
+                            width: 320,
+                          )
                         : null,
                     onBackgroundImageError: user?.photoPath != null
                         ? (_, _) {}

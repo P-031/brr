@@ -235,7 +235,7 @@ extension _MapViewSections on _MapBodyState {
         ],
         // ร่างในเครื่อง — โชว์เฉพาะตอนมีร่างจริง
         // (ไม่มีก็ไม่ต้องมีปุ่มให้กดเปล่า)
-        if (vm.parcels.any((p) => p.isDraft))
+        if (vm.parcels.any((p) => p.isDraft)) ...[
           _guardTap(
             GestureDetector(
               onTap: () => _openDrafts(vm),
@@ -245,6 +245,15 @@ extension _MapViewSections on _MapBodyState {
               ),
             ),
           ),
+          const SizedBox(height: 10),
+        ],
+        // คำอธิบายสีแปลง — polygon ทาสีตามสถานะจุดเสี่ยง
+        _guardTap(
+          GestureDetector(
+            onTap: _openLegend,
+            child: const MapButton(icon: Iconsax.info_circle, loading: false),
+          ),
+        ),
       ],
     ),
   );

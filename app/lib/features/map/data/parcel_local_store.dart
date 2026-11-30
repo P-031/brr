@@ -32,6 +32,10 @@ String _newUuid() {
 /// refresh badge/แจ้งเตือนทันที ไม่ต้องเปิดเมนูถึงจะเห็น
 final failedEditsCount = ValueNotifier<int>(0);
 
+/// จำนวนกิจกรรมที่คิวรอส่งอัตโนมัติ (กดนำส่งแล้วเน็ตหลุด) —
+/// chip "รอส่ง" บน home listen ตัวนี้ ไม่ต้องเปิดหน้านำส่งก่อน
+final queuedActivitiesCount = ValueNotifier<int>(0);
+
 class ParcelLocalStore {
   ParcelLocalStore();
 
@@ -81,6 +85,7 @@ class ParcelLocalStore {
     // badge งานค้างเป็นของ user คนก่อน — รีเซ็ตรอ seedCountFor
     // อ่านค่า scoped ของ user ใหม่ (logout → 0 ทันที ไม่โชว์ของคนอื่น)
     failedEditsCount.value = 0;
+    queuedActivitiesCount.value = 0;
     if (uid == null) return;
     final prefs = await SharedPreferences.getInstance();
     for (final base in _scopedKeys) {
@@ -907,6 +912,7 @@ class ParcelLocalStore {
     final removed = items.where((a) => a['id'] == id).toList();
     items.removeWhere((a) => a['id'] == id);
     await prefs.setString(_k(_activityKey), jsonEncode(items));
+    _syncQueuedCount(items);
     for (final a in removed) {
       final ph = a['photos'];
       await _deleteUnreferenced(ph is List ? ph : const []);
@@ -939,6 +945,14 @@ class ParcelLocalStore {
     return uuid;
   });
 
+  /// นับรายการที่ submitStatus == 'queued' เข้า notifier กลาง —
+  /// เรียกทุกครั้งหลังเขียน _activityKey (สถานะเปลี่ยนผ่าน
+  /// setActivitySubmitStatus / รายการหายผ่าน remove เท่านั้น)
+  void _syncQueuedCount(List<Map<String, dynamic>> items) {
+    queuedActivitiesCount.value =
+        items.where((a) => a['submitStatus'] == 'queued').length;
+  }
+
   /// อัปเดต submitStatus ของกิจกรรม (pending/queued/failed/sent) —
   /// หน้านำส่งใช้แยก tab ตามสถานะนี้
   Future<void> setActivitySubmitStatus(
@@ -958,6 +972,7 @@ class ParcelLocalStore {
       'version': ?version,
     };
     await prefs.setString(_k(_activityKey), jsonEncode(items));
+    _syncQueuedCount(items);
   });
 
   // ---- จุดเสี่ยงภัยพิบัติ — เก็บลงเครื่องก่อน รอ endpoint backend ----

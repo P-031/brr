@@ -163,6 +163,13 @@ class Parcel {
   /// ราคาถูกมาก (~points ละ 4 op) แม้มี false positive เล็กน้อย
   bool intersectsBox(double west, double south, double east, double north) {
     if (points.isEmpty) return false;
+    // bbox คำนวณครั้งเดียวต่อ instance — points ไม่ mutate หลัง
+    // สร้าง; เดิมวนทุกจุดทุก pan → หมื่นแปลง × จุดต่อ camera idle
+    final bb = _bboxCache[this] ??= _computeBBox();
+    return bb.w <= east && bb.e >= west && bb.s <= north && bb.n >= south;
+  }
+
+  ({double w, double s, double e, double n}) _computeBBox() {
     var w = double.infinity, s = double.infinity;
     var e = -double.infinity, n = -double.infinity;
     for (final p in points) {
@@ -171,7 +178,7 @@ class Parcel {
       if (p.latitude < s) s = p.latitude;
       if (p.latitude > n) n = p.latitude;
     }
-    return w <= east && e >= west && s <= north && n >= south;
+    return (w: w, s: s, e: e, n: n);
   }
 
   /// จุดอยู่ใน polygon ไหม — ray casting มาตรฐาน; ใช้ค้นหาแปลง
@@ -194,6 +201,11 @@ class Parcel {
     return inside;
   }
 }
+
+/// bbox ต่อ Parcel instance — อยู่นอก class เพราะ constructor เป็น
+/// const ใส่ mutable field ไม่ได้; Expando ผูกกับ identity และไม่
+/// กัน GC (แปลงโดนทิ้ง bbox หายตาม ไม่รั่ว)
+final _bboxCache = Expando<({double w, double s, double e, double n})>();
 
 /// A farmer account an officer can pick as the plot owner —
 /// `{id, displayName}` pair from `/accounts/farmers`.
