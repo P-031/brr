@@ -179,7 +179,18 @@ class PlotActivitiesViewModel extends ChangeNotifier {
       }
     }
     try {
-      final page = await _fetch(cursor: null);
+      final page = await _fetch(
+        cursor: null,
+        // ค้นหลายคำ: เพจคำตัดช่องว่างมาก่อน → โชว์เลยไม่ต้องรอ
+        // query ทีละคำ — ผล union ตัวเต็มทับต่อเมื่อเสร็จ
+        onPartial: (p) {
+          if (epoch != _fetchEpoch) return;
+          _items = p.items;
+          _nextCursor = p.nextCursor;
+          _total = p.total;
+          _safeNotify();
+        },
+      );
       if (epoch != _fetchEpoch) return;
       _items = page.items;
       _nextCursor = page.nextCursor;
@@ -220,7 +231,10 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     }
   }
 
-  Future<PlotPage> _fetch({required String? cursor}) {
+  Future<PlotPage> _fetch({
+    required String? cursor,
+    void Function(PlotPage)? onPartial,
+  }) {
     // server เทียบ ilike ตรงเป๊ะรวมช่องว่าง — ค้นหลายคำเลียน
     // looseContains (trick เดียวกับ searchParcels ของแผนที่):
     // ยิงคำตัดช่องว่าง + ทีละคำแล้วเอาตัวที่เจอทุกคำ
@@ -235,7 +249,7 @@ class PlotActivitiesViewModel extends ChangeNotifier {
         search: _search.isEmpty ? null : _search,
       );
     }
-    return _fetchLoose(tokens);
+    return _fetchLoose(tokens, onPartial: onPartial);
   }
 
   Future<PlotPage> _fetchPlots({
@@ -255,10 +269,28 @@ class PlotActivitiesViewModel extends ChangeNotifier {
   /// ค้นหลายคำ — ผลคำตัดช่องว่างก่อน ต่อด้วยแปลงที่เจอทุกคำ
   /// (ไม่มี nextCursor เพราะผลมาจากหลาย query รวมกัน paginate
   /// ต่อไม่ได้ — ปกติผลค้นแคบอยู่แล้ว)
-  Future<PlotPage> _fetchLoose(List<String> tokens) async {
+  /// [onPartial] แจ้งผลเพจคำตัดช่องว่างทันทีที่ได้ — UI โชว์ก่อน
+  /// ไม่ต้องรอ query ทีละคำเสร็จ
+  Future<PlotPage> _fetchLoose(
+    List<String> tokens, {
+    void Function(PlotPage)? onPartial,
+  }) async {
     final compact = _search.replaceAll(RegExp(r'\s+'), '');
+    final compactF = _fetchPlots(cursor: null, search: compact);
+    if (onPartial != null) {
+      unawaited(
+        compactF.then(
+          (p) {
+            try {
+              onPartial(p);
+            } catch (_) {}
+          },
+          onError: (_) {},
+        ),
+      );
+    }
     final pages = await Future.wait([
-      _fetchPlots(cursor: null, search: compact),
+      compactF,
       for (final tok in tokens.take(4)) _fetchPlots(cursor: null, search: tok),
     ]);
     final items = <PlotListItem>[...pages.first.items];

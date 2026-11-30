@@ -445,7 +445,10 @@ class _BodyState extends State<_Body> with RouteAware {
   }
 
   Widget _listBody(PlotActivitiesViewModel vm) {
-    if (vm.loading) {
+    // skeleton เฉพาะตอนยังไม่มีของโชว์ — ถ้า SWR cache เติม items
+    // แล้วให้เห็น list เก่าระหว่าง fetch สด (loading ทับ cache ทิ้ง
+    // ทำ SWR ไม่เคยแสดงผลเลย)
+    if (vm.loading && vm.items.isEmpty) {
       // skeleton รูปการ์ดจริง — thumb ซ้าย + ข้อความ + ปุ่ม
       // เลือกขวา ตำแหน่งเดียวกับ _PlotCard
       return SkeletonPulse(
