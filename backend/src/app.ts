@@ -24,6 +24,20 @@ export function createApp() {
     next();
   });
   app.use(express.json({ limit: "1mb" }));
+  if (process.env.NODE_ENV !== "production" || process.env.LOG_REQUESTS === "1") {
+    app.use((req, res, next) => {
+      if (req.path === "/ready" || req.path === "/health") {
+        next();
+        return;
+      }
+      res.on("finish", () => {
+        const line = `${req.method} ${req.originalUrl} ${res.statusCode}`;
+        if (res.statusCode >= 400) console.error(`\x1b[31m${line}\x1b[0m`);
+        else console.log(line);
+      });
+      next();
+    });
+  }
 
   app.use(cors({ origin: env.corsOrigins.length ? env.corsOrigins : true, credentials: true }));
 
@@ -39,9 +53,15 @@ export function createApp() {
     }
   });
 
-  const authLimit = rateLimit({ windowMs: 60_000, max: 10 });
-  app.use("/api/v1/auth/token", authLimit);
-  app.use("/api/v1/auth/refresh", authLimit);
+  const limitOptions = {
+    windowMs: 60_000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "เรียกบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่"},
+  };
+  app.use("/api/v1/auth/token", rateLimit(limitOptions));
+  app.use("/api/v1/auth/refresh", rateLimit({ ...limitOptions, max: 30 }));
   app.use(sessionRouter);
   app.use(requireAuth);
   app.use(accountRouter);

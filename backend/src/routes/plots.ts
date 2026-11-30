@@ -426,7 +426,7 @@ fieldRouter.post(
     const user = currentUser(req);
     requireFarmer(user);
     const body = overlapCheckBody.parse(req.body);
-    await assertSeason(body.season);
+    if (!body.plotId) await assertSeason(body.season);
     if (body.plotId) await ownedPlot(user, body.plotId);
 
     const measured = measureSurvey(body.survey, new Date());
@@ -537,6 +537,8 @@ fieldRouter.get(
       newPlotCode: z.string().trim().regex(/^\d{1,10}$/, "รหัสแปลงต้องเป็นตัวเลข").optional(),
       newFarmer: z.string().trim().max(120).optional(),
       newFarmerId: z.string().trim().min(1).max(64).optional(),
+      newProductionYear: z.string().trim().max(20).optional(),
+      newZone: z.string().trim().max(120).optional(),
       maintainGroup: z.string().trim().max(120).optional(),
       harvestGroup: z.string().trim().max(120).optional(),
     });
@@ -581,6 +583,18 @@ fieldRouter.get(
           if (!allowed) throw new HttpError(400, "กลุ่มไม่อยู่ในตัวเลือก");
         }
       }
+      if (body.kind === "edit") {
+        for (const [group, label] of [
+          ["productionYears", body.newProductionYear],
+          ["zones", body.newZone],
+        ] as const) {
+          if (!label) continue;
+          const allowed = await prisma.fromOption.findUnique({
+            where: { group_label: { group, label } },
+          });
+          if (!allowed) throw new HttpError(400, "ค่าที่ขอเปลี่ยนไม่อยู่ในตัวเลือก");
+        }
+      }
       const payload = Object.fromEntries(
         Object.entries({
           value: body.value,
@@ -590,6 +604,8 @@ fieldRouter.get(
           newPlotCode: body.newPlotCode,
           newFarmer: body.newFarmer,
           newFarmerId: body.newFarmerId,
+          newProductionYear: body.newProductionYear,
+          newZone: body.newZone,
           maintainGroup: body.maintainGroup,
           harvestGroup: body.harvestGroup,
         }).filter((entry) => entry[1] !== undefined),
@@ -711,6 +727,8 @@ fieldRouter.patch(
       const caneType = payloadText(existing.payload, "caneTypeNew");
       const farmerId = payloadText(existing.payload, "newFarmerId");
       const code = payloadText(existing.payload, "newPlotCode");
+      const year = payloadText(existing.payload, "newProductionYear");
+      const zone = payloadText(existing.payload, "newZone");
       if (farmerId) {
         const farmer = await tx.user.findUnique({ where: { id: farmerId } });
         if (!farmer || farmer.role !== "FARMER") throw new HttpError(400, "ไม่พบชาวไร่คนใหม่");
@@ -735,7 +753,7 @@ fieldRouter.patch(
           },
         });
       }
-      if (caneType || farmerId || code) {
+      if (caneType || farmerId || code || year || zone) {
         const land = existing.plot.name.replace(/\s*#\d+\s*$/, "");
         await tx.plot.update({
           where: { id: existing.plotId },
@@ -743,6 +761,8 @@ fieldRouter.patch(
             caneType,
             name: code ? `${land} #${code}` : undefined,
             farmer: farmerId ? { connect: { id: farmerId } } : undefined,
+            season: year,
+            zone,
             version: { increment: 1 },
           },
         });
