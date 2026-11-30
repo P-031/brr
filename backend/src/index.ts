@@ -2,6 +2,7 @@ import "dotenv/config";
 import { createApp } from "./app";
 import { env } from "./env";
 import { prisma } from "./prisma";
+import { closeRedis } from "./redisCache";
 
 const app = createApp();
 const server = app.listen(env.port, "0.0.0.0", () => {
@@ -16,6 +17,7 @@ server.on("error", (error) => {
 function shutdown() {
   server.close(() => {
     void prisma.$disconnect().finally(() => process.exit(0));
+    closeRedis();
   });
   setTimeout(() => process.exit(1), 10_000).unref();
 }

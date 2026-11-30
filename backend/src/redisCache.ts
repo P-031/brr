@@ -1,15 +1,27 @@
 import Redis from "ioredis";
 
-const redis = new Redis(process.env.REDIS_URL ?? "redis://127.0.0.1:6379");
+const redis = new Redis(process.env.REDIS_URL ?? "redis://127.0.0.1:6379", {
+  maxRetriesPerRequest: 1,
+  enableOfflineQueue: false,
+});
+redis.on("error", (err) => console.warn("redis:", err.message));
 
-export async function getOrSet<T>(key: string, load: () => Promise<T>, ttlMs = 60): Promise<T> {
-    const hit = await redis.get(key);
-    if (hit) return JSON.parse(hit) as T;
+export async function getOrSet<T>(key: string, load: () => Promise<T>, ttlSeconds = 60): Promise<T> {
+    try {
+        const hit = await redis.get(key);
+        if (hit) return JSON.parse(hit) as T;
+    } catch {
+        // Redis ล่ม ให้ไปอ่านจากฐานข้อมูล
+    }
     const value = await load();
-    await redis.set(key, JSON.stringify(value), "EX", ttlMs);
+    await redis.set(key, JSON.stringify(value), "EX", ttlSeconds).catch(() => {});
     return value;
 }
 
-export async function invalidate(key: string) {
+ export function closeRedis() {
+    redis.disconnect();
+ }
+
+ export async function clearCache(key: string) {
     await redis.del(key);
-}
+ }
