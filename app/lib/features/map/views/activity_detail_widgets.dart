@@ -255,32 +255,37 @@ extension _ActivityDetailWidgets on _ActivityDetailViewState {
     context: context,
     builder: (ctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
+      title: const Row(
         children: [
-          const Icon(Iconsax.warning_2, size: 56, color: Color(0xFFE65100)),
-          const SizedBox(height: 14),
-          const Text(
+          Icon(Iconsax.warning_2, size: 26, color: Color(0xFFE65100)),
+          SizedBox(width: 10),
+          Text(
             'วันที่ไม่ถูกต้อง',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'กรุณากรอกเป็น วว/ดด/ปปปป (พ.ศ.)\nเช่น 15/06/2568 หรือเลือกจากปฏิทิน',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 19),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.green),
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('ตกลง', style: TextStyle(fontSize: 18)),
-            ),
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
         ],
       ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: const Text(
+            'กรุณากรอกเป็น วว/ดด/ปปปป (พ.ศ.)\nเช่น 15/06/2568 หรือเลือกจากปฏิทิน',
+            style: TextStyle(
+              fontSize: 18,
+              height: 1.5,
+              color: Colors.black87,
+            ),
+          ),
+        ),
+      actions: [
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.green,
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          ),
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('ตกลง', style: TextStyle(fontSize: 18)),
+        ),
+      ],
     ),
   );
 

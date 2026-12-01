@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
@@ -53,6 +54,9 @@ class _Body extends StatefulWidget {
 
 class _BodyState extends State<_Body> with RouteAware {
   GoogleMapController? _mapCtrl;
+  // จุดตำแหน่งผู้ใช้ + accuracy — เซ็ตหลังกดปุ่มโฟกัส GPS
+  LatLng? _mePos;
+  double? _meAcc;
   final _listCtrl = ScrollController();
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
@@ -151,7 +155,39 @@ class _BodyState extends State<_Body> with RouteAware {
                     // แผนที่ถนน — ภาพดาวเทียมพื้นที่ไร่อ้อยเขียวล้วน
                     // ดูเหมือนพื้นสีเขียวเปล่าๆ ไม่ใช่แผนที่
                     mapType: _mapType,
-                    markers: _miniMarkers(vm),
+                    markers: {
+                      ..._miniMarkers(vm),
+                      // หมุดแดงตำแหน่งผู้ใช้ — ขึ้นหลังกดโฟกัส GPS
+                      if (_mePos != null)
+                        Marker(
+                          markerId: const MarkerId('me'),
+                          position: _mePos!,
+                          icon: BitmapDescriptor.defaultMarkerWithHue(
+                            BitmapDescriptor.hueRed,
+                          ),
+                        ),
+                    },
+                    // วงกลม accuracy รอบจุดผู้ใช้ — น้ำเงินสดตัดกับ
+                    // ภาพดาวเทียม (เขียว/น้ำตาล) และสี polygon ทุกสี
+                    // min 50 ม. — GPS fix เล็กๆ (emulator ~0-5 ม.) ที่ z16
+                    // เล็กกว่าสิบพิกเซลมองไม่เห็น; accuracy ไม่มี → default 50
+                    circles: {
+                      if (!kIsWeb && _mePos != null)
+                        Circle(
+                          circleId: const CircleId('me-acc'),
+                          center: _mePos!,
+                          radius: (_meAcc ?? 50.0)
+                              .clamp(50.0, 500.0)
+                              .toDouble(),
+                          fillColor: const Color(
+                            0xFF2979FF,
+                          ).withValues(alpha: 0.15),
+                          strokeColor: const Color(
+                            0xFF2979FF,
+                          ).withValues(alpha: 0.8),
+                          strokeWidth: 2,
+                        ),
+                    },
                     // polygon แปลงที่วัดจริง — เห็นขอบแปลงตอนซูม
                     // แปลงที่เลือกเขียวหนา แปลงอื่นเส้นบางจางๆ
                     polygons: {
@@ -364,11 +400,25 @@ class _BodyState extends State<_Body> with RouteAware {
                               height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : Image.asset(
-                              'assets/icons/download_3580085.png',
-                              width: 30,
-                              height: 30,
-                              fit: BoxFit.contain,
+                          : Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                for (final d in const [
+                                  Offset(0, 0),
+                                  Offset(0.8, 0),
+                                  Offset(-0.8, 0),
+                                  Offset(0, 0.8),
+                                  Offset(0, -0.8),
+                                ])
+                                  Transform.translate(
+                                    offset: d,
+                                    child: const Icon(
+                                      Iconsax.import,
+                                      size: 28,
+                                      color: Colors.black87,
+                                    ),
+                                  ),
+                              ],
                             ),
                     ),
                   ),

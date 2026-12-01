@@ -69,25 +69,41 @@ class _BodyState extends State<_Body> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20),
-        title: const Text(
-          'ยืนยันการตัดสิน',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: const Row(
           children: [
+            Icon(Iconsax.tick_circle, color: AppColors.green, size: 26),
+            SizedBox(width: 10),
             Text(
-              ' $status คำขอ "${r.kindLabel}" ของแปลง ${r.plotName}',
-              style: const TextStyle(fontSize: 19, height: 1.5),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              ' ตัดสินแล้วเปลี่ยนไม่ได้',
-              style: TextStyle(fontSize: 19, height: 1.5),
+              'ยืนยันการตัดสิน',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
           ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$status คำขอ "${r.kindLabel}" ของแปลง ${r.plotName}',
+                style: const TextStyle(
+                  fontSize: 18,
+                  height: 1.5,
+                  color: Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'ตัดสินแล้วเปลี่ยนไม่ได้',
+                style: TextStyle(
+                  fontSize: 17,
+                  height: 1.5,
+                  color: Color(0xFFD84315),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(

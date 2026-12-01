@@ -48,14 +48,22 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'ลบกิจกรรมนี้?',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+        title: const Row(
+          children: [
+            Icon(Iconsax.trash, color: Colors.red, size: 26),
+            SizedBox(width: 10),
+            Text(
+              'ลบกิจกรรมนี้?',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+          ],
         ),
-        content: const Text(
-          ' รูปและรายละเอียดที่บันทึกไว้'
-          'จะถูกลบออกจากเครื่อง',
-          style: TextStyle(fontSize: 19, height: 1.5),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: const Text(
+            'รูปและรายละเอียดที่บันทึกไว้จะถูกลบออกจากเครื่องถาวร',
+            style: TextStyle(fontSize: 18, height: 1.5, color: Colors.black87),
+          ),
         ),
         actions: [
           TextButton(
@@ -63,7 +71,13 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
             child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24,
+                vertical: 12,
+              ),
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('ลบ', style: TextStyle(fontSize: 18)),
           ),

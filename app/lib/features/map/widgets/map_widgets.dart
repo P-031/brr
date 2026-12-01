@@ -9,7 +9,7 @@ class MapButton extends StatelessWidget {
   const MapButton({
     required this.icon,
     required this.loading,
-    this.iconSize = 28,
+    this.iconSize = 32,
     super.key,
   });
 
@@ -20,8 +20,8 @@ class MapButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 56,
-      height: 56,
+      width: 64,
+      height: 64,
       decoration: BoxDecoration(
         color: Colors.white,
         shape: BoxShape.circle,
@@ -30,7 +30,7 @@ class MapButton extends StatelessWidget {
       ),
       child: loading
           ? const Padding(
-              padding: EdgeInsets.all(16),
+              padding: EdgeInsets.all(18),
               child: CircularProgressIndicator(
                 strokeWidth: 2,
                 color: AppColors.green,
@@ -52,8 +52,8 @@ class CompassButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 56,
-      height: 56,
+      width: 64,
+      height: 64,
       decoration: BoxDecoration(
         color: Colors.white,
         shape: BoxShape.circle,

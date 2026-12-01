@@ -47,7 +47,14 @@ class LocationService {
     // lastKnown ใช้ได้เฉพาะที่สด (<60 วิ) — fix เก่าจากที่อื่น
     // จะพาแผนที่วาร์ปไปจุดผิด; web ไม่รองรับ getLastKnownPosition
     // (geolocator_web throw UnsupportedError) ข้ามไป fix ใหม่เลย
-    final last = kIsWeb ? null : await Geolocator.getLastKnownPosition();
+    // ครอบ try — เครื่องไม่มี Play Services/platform อื่นก็ throw
+    // ได้เหมือนกัน caller ถือว่าฟังก์ชันนี้ไม่ throw เลย
+    Position? last;
+    if (!kIsWeb) {
+      try {
+        last = await Geolocator.getLastKnownPosition();
+      } catch (_) {}
+    }
     final fresh =
         last != null &&
         DateTime.now().difference(last.timestamp).inSeconds < 60;

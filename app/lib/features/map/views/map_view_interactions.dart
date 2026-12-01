@@ -128,17 +128,22 @@ extension _MapInteractions on _MapBodyState {
     try {
       final pos = await vm.locate();
       if (pos == null) throw 'เปิด GPS แล้วอนุญาตตำแหน่ง';
+      if (!mounted) return true;
+      // ได้สิทธิ์แล้วเปิดจุดตำแหน่งตัวเองเสมอ — แม้ auto จะไม่บิน
+      // กล้อง (fit ไปแล้ว/ผู้ใช้ลากเอง) ก็ต้องโชว์ dot ไม่งั้น
+      // จุดตัวเองหายทั้งเซสชันทั้งที่ permission ผ่าน
+      _set(() => _locationGranted = true);
       // race: ระหว่างรอ GPS ถ้า _fitParcels ทำกล้องไปแล้ว (โหลด
       // แปลงเสร็จ) หรือผู้ใช้ลากกล้องเอง auto-locate ห้ามแย่ง
       // กล้องกลับ — ไม่งั้นซูมกระโดดสลับมั่ว/วาปกลางลาก; ปุ่ม GPS
       // (auto=false) ยังชนะตามปกติเพราะเป็นคำสั่งผู้ใช้ตรงๆ
       if (auto && (_didFitCamera || _userMovedCamera)) return true;
-      if (!mounted) return true;
-      _set(() => _locationGranted = true);
       // auto (เข้าหน้า) หน้าแผนที่ทั้งหมดยึด "ใกล้เคียงผู้ใช้" —
-      // z11 ระดับอำเภอ เห็นบริเวณ+แปลงรอบตัว; ปุ่มโฟกัสที่ผู้ใช้
-      // กดเอง (auto=false) = z17 pinpoint เดิมทั้งเว็บทั้งแอป
-      final zoom = auto && widget.parcelBrowser ? 11.0 : 17.0;
+      // z11 ระดับอำเภอ เห็นบริเวณ+แปลงรอบตัว / หน้าวัด z17 กว้าง
+      // เดิม; ปุ่มโฟกัสที่ผู้ใช้กดเอง (auto=false) = z19 pinpoint
+      final zoom = auto
+          ? (widget.parcelBrowser ? 11.0 : 17.0)
+          : 19.0;
       await _animate(
         CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), zoom),
       );

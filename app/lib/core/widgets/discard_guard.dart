@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 
-import 'package:brr/core/theme/app_theme.dart';
 
 /// dialog ยืนยันออกหน้าฟอร์มโดยไม่บันทึก — คืน true เมื่อผู้ใช้
 /// ยืนยัน "ออก" (ใช้คู่ PopScope กันข้อมูลที่กรอกหายเพราะกดย้อนพลาด)
@@ -10,44 +9,45 @@ Future<bool> confirmDiscardChanges(BuildContext context) async {
     context: context,
     builder: (ctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
+      title: const Row(
         children: [
-          const Icon(Iconsax.warning_2, size: 56, color: Color(0xFFE65100)),
-          const SizedBox(height: 14),
-          const Text(
+          Icon(Iconsax.warning_2, size: 26, color: Color(0xFFE65100)),
+          SizedBox(width: 10),
+          Text(
             'ออกโดยไม่บันทึก?',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'ข้อมูลที่กรอกไว้จะหายไป',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 19),
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text('กรอกต่อ', style: TextStyle(fontSize: 18)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.green,
-                  ),
-                  onPressed: () => Navigator.of(ctx).pop(true),
-                  child: const Text('ออก', style: TextStyle(fontSize: 18)),
-                ),
-              ),
-            ],
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
         ],
       ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: const Text(
+          'ข้อมูลที่กรอกไว้จะหายไป',
+          style: TextStyle(
+            fontSize: 18,
+            height: 1.5,
+            color: Colors.black87,
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: Colors.black87),
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('กรอกต่อ', style: TextStyle(fontSize: 18)),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFDC4444),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 24,
+              vertical: 12,
+            ),
+          ),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('ออก', style: TextStyle(fontSize: 18)),
+        ),
+      ],
     ),
   );
   return ok == true;

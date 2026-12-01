@@ -301,51 +301,33 @@ class _FailedEditsTileState extends State<_FailedEditsTile> {
 Future<bool?> _confirmSignOut(BuildContext context) => showDialog<bool>(
   context: context,
   builder: (ctx) => AlertDialog(
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-    // ลดระยะห่างขอบจอ → กรอบกว้างขึ้น (default 40 แคบไปบนจอเล็ก)
-    insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-    title: const Text(
-      'ออกจากระบบ?',
-      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-      textAlign: TextAlign.center,
+    title: const Row(
+      children: [
+        Icon(Icons.logout, color: Colors.red, size: 26),
+        SizedBox(width: 10),
+        Text(
+          'ออกจากระบบ?',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+      ],
     ),
-    titlePadding: const EdgeInsets.fromLTRB(24, 28, 24, 8),
-    contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
-    // ปุ่มกว้างเท่ากันเต็มแถว — actions row เดิมปุ่มไปชิดขอบขวา
-    // บนจอแคบ ดูเบียด/ล้น; AlertDialog หดตามเนื้อหา เลยบังคับ
-    // content กว้างเต็มที่กรอบจะยืดได้
-    content: SizedBox(
-      width: double.maxFinite,
-      child: Row(
-        children: [
-          Expanded(
-            child: OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-              ),
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text(
-                'ยกเลิก',
-                style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red.shade700,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-              ),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text(
-                'ออกจากระบบ',
-                style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
-        ],
+    actions: [
+      TextButton(
+        style: TextButton.styleFrom(foregroundColor: Colors.black87),
+        onPressed: () => Navigator.of(ctx).pop(false),
+        child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
       ),
-    ),
+      FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xFFDC4444),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 12,
+          ),
+        ),
+        onPressed: () => Navigator.of(ctx).pop(true),
+        child: const Text('ออกจากระบบ', style: TextStyle(fontSize: 18)),
+      ),
+    ],
   ),
 );

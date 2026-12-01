@@ -52,6 +52,9 @@ class PlotActivitiesViewModel extends ChangeNotifier {
   /// ตำแหน่งผู้ใช้ปัจจุบัน (ปุ่มโฟกัส GPS บนแผนที่ย่อ)
   Future<LatLng?> currentPosition() => _location.currentPosition();
 
+  /// ความคลาดเคลื่อน (ม.) ของ fix ล่าสุด — วาดวงกลมรอบจุดผู้ใช้
+  double? get lastAccuracy => _location.lastAccuracy;
+
   // ---------- ตัวเลือกฟิลเตอร์ (จาก backend) ----------
   List<String> _yearOptions = const [];
   List<String> _zoneOptions = const [];
