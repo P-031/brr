@@ -15,37 +15,56 @@ Future<void> showResultDialog(
   context: context,
   builder: (ctx) => AlertDialog(
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
+    title: Row(
       children: [
         Icon(
           success ? Iconsax.tick_circle : Iconsax.warning_2,
-          size: 56,
+          size: 26,
           color: success ? AppColors.green : const Color(0xFFE65100),
         ),
-        const SizedBox(height: 14),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-        ),
-        if (message != null && message.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text(
-            message,
-            style: const TextStyle(fontSize: 18),
-          ),
-        ],
-        const SizedBox(height: 18),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('ตกลง', style: TextStyle(fontSize: 18)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ),
       ],
     ),
+    // ไม่มี message → content: null ไปเลย — ใส่ SizedBox.shrink()
+    // แทน AlertDialog ยังเผื่อ contentPadding เกิดแถบว่างเพี้ยน
+    content: message != null && message.isNotEmpty
+        ? ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Text(
+              message,
+              style: const TextStyle(
+                fontSize: 18,
+                height: 1.5,
+                color: Colors.black87,
+              ),
+            ),
+          )
+        : null,
+    // ปุ่มเดี่ยวจัดกึ่งกลางชัดเจน — default ลอยกลางๆ ดูเพี้ยน
+    actionsAlignment: MainAxisAlignment.center,
+    actions: [
+      FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor:
+              success ? AppColors.green : const Color(0xFFDC4444),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 12,
+          ),
+        ),
+        onPressed: () => Navigator.of(ctx).pop(),
+        child: const Text('ตกลง', style: TextStyle(fontSize: 18)),
+      ),
+    ],
   ),
 );
 

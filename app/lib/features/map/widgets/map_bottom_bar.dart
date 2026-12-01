@@ -45,7 +45,7 @@ class _WalkStatus extends StatelessWidget {
             border: Border.all(color: color),
           ),
           child: Text(
-            acc == null ? 'GPS รอสัญญาณ'  : 'GPS ±${acc.toStringAsFixed(0)} ม.',
+            acc == null ? 'GPS รอสัญญาณ' : 'GPS ±${acc.toStringAsFixed(0)} ม.',
             style: TextStyle(
               color: color,
               fontSize: 13,
@@ -83,53 +83,63 @@ class _GpsInfo extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Row(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Iconsax.gps, size: 20, color: AppColors.green),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'พิกัดปัจจุบัน',
-                      style: TextStyle(fontSize: 12, color: Colors.black54),
-                    ),
-                    Text(
+              const Text(
+                'พิกัดปัจจุบัน',
+                style: TextStyle(fontSize: 14, color: Colors.black87),
+              ),
+              Row(
+                children: [
+                  const Icon(Iconsax.gps, size: 26, color: AppColors.green),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
                       coordText,
                       style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.green,
                       ),
                     ),
-                  ],
-                ),
-              ),
-              if (fix != null)
-                IconButton(
-                  icon: const Icon(Iconsax.copy, size: 20),
-                  tooltip: 'คัดลอกพิกัด',
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: coordText));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('คัดลอกพิกัดแล้ว'),
-                        duration: Duration(seconds: 1),
+                  ),
+                  if (fix != null)
+                    IconButton(
+                      icon: const Icon(
+                        Iconsax.copy,
+                        size: 28,
+                        color: AppColors.green,
                       ),
-                    );
-                  },
-                ),
+                      tooltip: 'คัดลอกพิกัด',
+                      padding: const EdgeInsets.all(2),
+                      constraints: const BoxConstraints(
+                        minWidth: 36,
+                        minHeight: 36,
+                      ),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: coordText));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('คัดลอกพิกัดแล้ว'),
+                            duration: Duration(seconds: 1),
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
             ],
           ),
           if (showAcc) const SizedBox(height: 8),
           if (showAcc)
             Row(
               children: [
-                const Icon(Iconsax.radar, size: 20, color: AppColors.green),
+                const Icon(Iconsax.radar, size: 26, color: AppColors.green),
                 const SizedBox(width: 8),
                 const Text(
                   'ความคลาดเคลื่อน',
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                  style: TextStyle(fontSize: 14, color: Colors.black87),
                 ),
                 const SizedBox(width: 8),
                 Text(
@@ -137,8 +147,9 @@ class _GpsInfo extends StatelessWidget {
                       ? 'รอสัญญาณ GPS…'
                       : '±${acc.toStringAsFixed(1)} เมตร',
                   style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.green,
                   ),
                 ),
               ],
@@ -161,14 +172,14 @@ class _BackButton extends StatelessWidget {
     return GestureDetector(
       onTap: onCancel,
       child: Container(
-        width: 38,
-        height: 38,
+        width: 48,
+        height: 48,
         decoration: BoxDecoration(
           color: Colors.grey.shade100,
           shape: BoxShape.circle,
           border: Border.all(color: AppColors.green),
         ),
-        child: const Icon(Iconsax.arrow_left, size: 20, color: AppColors.green),
+        child: const Icon(Iconsax.arrow_left, size: 26, color: AppColors.green),
       ),
     );
   }
@@ -192,6 +203,7 @@ class MapBottomBar extends StatefulWidget {
   /// Tells the map when the save form covers it — used to pause
   /// the my-location dot animation while the form is open.
   final void Function(bool open)? onFormOpen;
+
 
   @override
   State<MapBottomBar> createState() => _MapBottomBarState();
@@ -380,7 +392,7 @@ class _MapBottomBarState extends State<MapBottomBar>
                             ),
                             label: Text(
                               widget.vm.walking
-                                  ? (widget.vm.walkPaused ? 'เดินต่อ'  : 'พัก')
+                                  ? (widget.vm.walkPaused ? 'เดินต่อ' : 'พัก')
                                   : 'เริ่มใหม่',
                               style: const TextStyle(
                                 fontSize: 16,
@@ -508,26 +520,38 @@ class _MapBottomBarState extends State<MapBottomBar>
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          // กรอบกว้างขึ้น + ฟอนต์ใหญ่ขึ้น — อ่านง่ายกลางแจ้ง
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20),
-          title: const Text(
-            'ยกเลิกการวัด?',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          title: const Row(
+            children: [
+              Icon(Iconsax.warning_2, size: 26, color: Color(0xFFE65100)),
+              SizedBox(width: 10),
+              Text(
+                'ยกเลิกการวัด?',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              ),
+            ],
           ),
-          content: Text(
-            ' จุดที่ปักไว้ ${vm.draft.length} จุดจะถูกลบทั้งหมด',
-            style: const TextStyle(fontSize: 19, height: 1.5),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Text(
+              'จุดที่ปักไว้ ${vm.draft.length} จุดจะถูกลบทั้งหมด',
+              style: const TextStyle(
+                fontSize: 18,
+                height: 1.5,
+                color: Colors.black87,
+              ),
+            ),
           ),
-          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           actions: [
             TextButton(
+              style: TextButton.styleFrom(foregroundColor: Colors.black87),
               onPressed: () => Navigator.of(ctx).pop(false),
               child: const Text('วัดต่อ', style: TextStyle(fontSize: 18)),
             ),
             FilledButton(
               style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFDC4444),
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
+                  horizontal: 24,
                   vertical: 12,
                 ),
               ),
@@ -556,9 +580,9 @@ class _MapBottomBarState extends State<MapBottomBar>
 
   Future<void> _finish(BuildContext context) async {
     if (widget.vm.draft.length < 3) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ต้องปักอย่างน้อย 3 จุด')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('ต้องปักอย่างน้อย 3 จุด')));
       return;
     }
     widget.onFormOpen?.call(true);
@@ -606,7 +630,7 @@ class _MapBottomBarState extends State<MapBottomBar>
     await showActionResult(
       context,
       err: err,
-      okMsg: result.draft ? 'บันทึกฉบับร่างแล้ว'  : 'บันทึกแปลงสำเร็จ',
+      okMsg: result.draft ? 'บันทึกฉบับร่างแล้ว' : 'บันทึกแปลงสำเร็จ',
       failTitle: 'บันทึกไม่สำเร็จ',
     );
   }

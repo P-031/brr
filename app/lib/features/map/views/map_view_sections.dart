@@ -144,9 +144,9 @@ extension _MapViewSections on _MapBodyState {
                       child: const Padding(
                         padding: EdgeInsets.all(6),
                         child: Icon(
-                          Iconsax.close_circle,
-                          size: 28,
-                          color: Colors.black38,
+                          Icons.close,
+                          size: 30,
+                          color: Colors.black54,
                         ),
                       ),
                     ),
@@ -189,11 +189,9 @@ extension _MapViewSections on _MapBodyState {
 
   Widget _controlButtons(MapViewModel vm) => Positioned(
     right: 16,
-    bottom: widget.parcelBrowser
-        ? 16
-        : vm.drawing
-        ? (vm.walking ? 226 : 166)
-        : 116,
+    // วางเหนือแถบล่างเสมอ +14 — _barHeight วัดจริงทุกเฟรม
+    // ครอบทุกสถานะ (panel เด้ง/กำลังวัด/ฟอร์ม) ปุ่มลอยห่างตามแถบ
+    bottom: widget.parcelBrowser ? 16 : _barHeight + 14,
     // PointerInterceptor ครอบทีละปุ่ม ไม่ครอบทั้งคอลัมน์ —
     // ช่องว่างระหว่างปุ่มยังกดแผนที่ได้ปกติ ไม่กลายเป็น dead zone
     child: Column(

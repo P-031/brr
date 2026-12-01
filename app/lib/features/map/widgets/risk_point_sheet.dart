@@ -124,26 +124,31 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
     context: context,
     builder: (ctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
+      title: const Row(
         children: [
-          const Icon(Iconsax.warning_2, size: 56, color: Color(0xFFE65100)),
-          const SizedBox(height: 14),
-          const Text(
-            'กรุณาเลือกประเภทจุดเสี่ยง',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.green),
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('ตกลง', style: TextStyle(fontSize: 18)),
+          Icon(Iconsax.warning_2, size: 26, color: Color(0xFFE65100)),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'กรุณาเลือกประเภทจุดเสี่ยง',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
           ),
         ],
       ),
+      actions: [
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.green,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 24,
+              vertical: 12,
+            ),
+          ),
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('ตกลง', style: TextStyle(fontSize: 18)),
+        ),
+      ],
     ),
   );
 

@@ -91,9 +91,12 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
       builder: (_) => AlertDialog(
         title: const Row(
           children: [
-            Icon(Iconsax.home_2, color: AppColors.gold, size: 28),
+            Icon(Iconsax.home_2, color: AppColors.gold, size: 26),
             SizedBox(width: 10),
-            Text('บ้านชาวไร่'),
+            Text(
+              'บ้านชาวไร่',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
           ],
         ),
         content: rows.isEmpty
@@ -126,14 +129,16 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
                     ),
                 ],
               ),
-        // ปุ่มเต็มกว้างให้กดง่าย สไตล์เดียวกับ dialog แจ้งเตือนตัวอื่น
         actions: [
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('ปิด', style: TextStyle(fontSize: 17)),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24,
+                vertical: 12,
+              ),
             ),
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('ปิด', style: TextStyle(fontSize: 18)),
           ),
         ],
       ),

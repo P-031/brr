@@ -110,36 +110,57 @@ class _Body extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'ลบรายการนี้?',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: const Row(
           children: [
+            Icon(Iconsax.trash, color: Colors.red, size: 26),
+            SizedBox(width: 10),
             Text(
-              ' ค่าที่แก้ไว้จะถูกลบออกจากเครื่องถาวร',
-              style: TextStyle(fontSize: 19, height: 1.5),
-            ),
-            SizedBox(height: 12),
-            Text(
-              ' ไม่สามารถกู้คืนได้',
-              style: TextStyle(fontSize: 19, height: 1.5),
+              'ลบรายการนี้?',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
           ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: const Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'ค่าที่แก้ไว้จะถูกลบออกจากเครื่องถาวร',
+                style: TextStyle(
+                  fontSize: 18,
+                  height: 1.5,
+                  color: Colors.black87,
+                ),
+              ),
+              SizedBox(height: 10),
+              Text(
+                'ไม่สามารถกู้คืนได้',
+                style: TextStyle(
+                  fontSize: 17,
+                  height: 1.5,
+                  color: Color(0xFFD84315),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text(
-              'ลบ',
-              style: TextStyle(fontSize: 18, color: Colors.red),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC4444),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24,
+                vertical: 12,
+              ),
             ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('ลบ', style: TextStyle(fontSize: 18)),
           ),
         ],
       ),
@@ -153,25 +174,57 @@ class _Body extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'ล้างรายการทั้งหมด?',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+        title: const Row(
+          children: [
+            Icon(Iconsax.trash, color: Colors.red, size: 26),
+            SizedBox(width: 10),
+            Text(
+              'ล้างรายการทั้งหมด?',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+          ],
         ),
-        content: const Text(
-          'ค่าที่แก้ไว้ทุกรายการจะถูกลบออกจากเครื่องถาวร',
-          style: TextStyle(fontSize: 19, height: 1.5),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: const Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'ค่าที่แก้ไว้ทุกรายการจะถูกลบออกจากเครื่องถาวร',
+                style: TextStyle(
+                  fontSize: 18,
+                  height: 1.5,
+                  color: Colors.black87,
+                ),
+              ),
+              SizedBox(height: 10),
+              Text(
+                'ไม่สามารถกู้คืนได้',
+                style: TextStyle(
+                  fontSize: 17,
+                  height: 1.5,
+                  color: Color(0xFFD84315),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text(
-              'ล้างทั้งหมด',
-              style: TextStyle(fontSize: 18, color: Colors.red),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC4444),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24,
+                vertical: 12,
+              ),
             ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('ล้างทั้งหมด', style: TextStyle(fontSize: 18)),
           ),
         ],
       ),

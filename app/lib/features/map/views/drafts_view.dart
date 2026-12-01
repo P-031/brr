@@ -91,25 +91,39 @@ class DraftsView extends StatelessWidget {
       builder: (_) => AlertDialog(
         title: const Row(
           children: [
-            Icon(Iconsax.tick_circle, color: AppColors.green, size: 28),
+            Icon(Iconsax.tick_circle, color: AppColors.green, size: 26),
             SizedBox(width: 10),
-            Text('ยืนยันบันทึกแปลง'),
+            Text(
+              'ยืนยันบันทึกแปลง',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              ' ส่ง "${_landNo(p)}" ขึ้น server ด้วยข้อมูลที่บันทึกไว้',
-              style: const TextStyle(fontSize: 18, height: 1.5),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              ' ร่างจะถูกบันทึกว่า "ยืนยันแล้ว" และแก้ไขไม่ได้อีก',
-              style: TextStyle(fontSize: 19, height: 1.5),
-            ),
-          ],
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'ส่ง "${_landNo(p)}" ขึ้น server ด้วยข้อมูลที่บันทึกไว้',
+                style: const TextStyle(
+                  fontSize: 18,
+                  height: 1.5,
+                  color: Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'ร่างจะถูกบันทึกว่า "ยืนยันแล้ว" แก้ไขไม่ได้อีก',
+                style: TextStyle(
+                  fontSize: 17,
+                  height: 1.5,
+                  color: Color(0xFFD84315),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -117,6 +131,12 @@ class DraftsView extends StatelessWidget {
             child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24,
+                vertical: 12,
+              ),
+            ),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('ยืนยัน', style: TextStyle(fontSize: 18)),
           ),
@@ -135,25 +155,39 @@ class DraftsView extends StatelessWidget {
       builder: (_) => AlertDialog(
         title: const Row(
           children: [
-            Icon(Iconsax.trash, color: Colors.red, size: 28),
+            Icon(Iconsax.trash, color: Colors.red, size: 26),
             SizedBox(width: 10),
-            Text('ลบฉบับร่าง'),
+            Text(
+              'ลบฉบับร่าง',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Text(
-              ' ลบ "${_landNo(p)}" ออกจากเครื่องถาวร',
-              style: const TextStyle(fontSize: 18, height: 1.5),
+              'ลบ "${_landNo(p)}" ออกจากเครื่องนี้ถาวร',
+              style: const TextStyle(
+                fontSize: 18,
+                height: 1.5,
+                color: Colors.black87,
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             const Text(
-              ' ข้อมูลร่างไม่ได้ส่งขึ้น server ลบแล้วกู้ไม่ได้',
-              style: TextStyle(fontSize: 19, height: 1.5),
+              'ข้อมูลนี้ยังไม่ได้ส่งขึ้นระบบ หากลบแล้วจะกู้คืนไม่ได้',
+              style: TextStyle(
+                fontSize: 17,
+                height: 1.5,
+                color: Color(0xFFD84315),
+              ),
             ),
           ],
+          ),
         ),
         actions: [
           TextButton(
@@ -164,6 +198,10 @@ class DraftsView extends StatelessWidget {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFFDC4444),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24,
+                vertical: 12,
+              ),
             ),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('ลบ', style: TextStyle(fontSize: 18)),
@@ -190,25 +228,39 @@ class DraftsView extends StatelessWidget {
       builder: (_) => AlertDialog(
         title: const Row(
           children: [
-            Icon(Icons.cloud_download, color: AppColors.green, size: 32),
+            Icon(Iconsax.import, color: AppColors.green, size: 26),
             SizedBox(width: 10),
-            Text('ดาวน์โหลดข้อมูลจุดเสี่ยง'),
+            Text(
+              'ดาวน์โหลดข้อมูลจุดเสี่ยง',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
           ],
         ),
-        content: const Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              ' ดาวน์โหลด/อัปเดตข้อมูลจุดเสี่ยงภัยพิบัติลงเครื่อง',
-              style: TextStyle(fontSize: 18, height: 1.5),
-            ),
-            SizedBox(height: 12),
-            Text(
-              ' จุดเสี่ยงในเครื่องจะถูกรวมกับชุดล่าสุดจาก server',
-              style: TextStyle(fontSize: 19, height: 1.5),
-            ),
-          ],
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'ดาวน์โหลด/อัปเดตข้อมูลจุดเสี่ยงภัยพิบัติลงเครื่อง',
+                style: TextStyle(
+                  fontSize: 18,
+                  height: 1.5,
+                  color: Colors.black87,
+                ),
+              ),
+              SizedBox(height: 10),
+              Text(
+                'จุดเสี่ยงในเครื่องจะถูกรวมกับชุดล่าสุดจาก server',
+                style: TextStyle(
+                  fontSize: 17,
+                  height: 1.5,
+                  color: Color(0xFFD84315),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -216,6 +268,12 @@ class DraftsView extends StatelessWidget {
             child: const Text('ยกเลิก', style: TextStyle(fontSize: 18)),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24,
+                vertical: 12,
+              ),
+            ),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('ยืนยัน', style: TextStyle(fontSize: 18)),
           ),
@@ -281,7 +339,7 @@ class DraftsView extends StatelessWidget {
                               vm.statusFilter == value
                                   ? Iconsax.tick_circle5
                                   : Iconsax.record_circle,
-                              size: 20,
+                              size: 24,
                               color: vm.statusFilter == value
                                   ? AppColors.green
                                   : Colors.black38,
@@ -290,7 +348,7 @@ class DraftsView extends StatelessWidget {
                             Text(
                               label,
                               style: TextStyle(
-                                fontSize: 16,
+                                fontSize: 19,
                                 fontWeight: FontWeight.w600,
                                 color: vm.statusFilter == value
                                     ? AppColors.green
@@ -380,7 +438,30 @@ class DraftsView extends StatelessWidget {
                   IconButton(
                     iconSize: 32,
                     padding: const EdgeInsets.all(12),
-                    icon: const Icon(Icons.cloud_download),
+                    // เส้นบางเกิน — วาดทับ 5 ชั้น offset ±0.8px
+                    // ให้หนาขึ้นโดยหน้าตาเหมือนเดิม (ชุดเดียวกับปุ่ม
+                    // ดาวน์โหลดหน้ากิจกรรมแปลง)
+                    icon: const Stack(
+                      children: [
+                        Icon(Iconsax.import, size: 32),
+                        Positioned(
+                          left: 0.8,
+                          child: Icon(Iconsax.import, size: 32),
+                        ),
+                        Positioned(
+                          right: 0.8,
+                          child: Icon(Iconsax.import, size: 32),
+                        ),
+                        Positioned(
+                          top: 0.8,
+                          child: Icon(Iconsax.import, size: 32),
+                        ),
+                        Positioned(
+                          bottom: 0.8,
+                          child: Icon(Iconsax.import, size: 32),
+                        ),
+                      ],
+                    ),
                     tooltip: 'ดาวน์โหลดจุดเสี่ยง',
                     onPressed: () => _downloadRisk(context),
                   ),

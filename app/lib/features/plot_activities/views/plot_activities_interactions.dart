@@ -217,8 +217,12 @@ extension _PlotActivitiesInteractions on _BodyState {
         );
         return;
       }
+      _rebuild(() {
+        _mePos = LatLng(pos.latitude, pos.longitude);
+        _meAcc = vm.lastAccuracy;
+      });
       _mapCtrl?.animateCamera(
-        CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 16),
+        CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 17),
       );
     } finally {
       if (mounted) _rebuild(() => _locating = false);

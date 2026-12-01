@@ -116,11 +116,12 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
     unawaited(
       _vm.loadLastCamera().then((c) {
         if (c != null && mounted) {
-          _savedCamera = c;
-          _camera = CameraPosition(
-            target: LatLng(c.lat, c.lng),
-            zoom: c.zoom,
-          );
+          // cap zoom ที่จำ — กล้องเดิมอาจลึกถึง z21 ตอนกด
+          // โฟกัส เข้าใหม่ให้ซูมออกกว้างเหมือนเดิม; _camera ต้อง
+          // ใช้ค่า cap ด้วย ไม่งั้น remount หลังปิดฟอร์มจะวาปกลับ z21
+          final zoom = math.min(c.zoom, 17.0);
+          _savedCamera = (lat: c.lat, lng: c.lng, zoom: zoom);
+          _camera = CameraPosition(target: LatLng(c.lat, c.lng), zoom: zoom);
         }
       }),
     );
@@ -308,6 +309,20 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
   /// (ไม่แสดงจุด fallback ก่อนแล้วค่อย animate กลับมา)
   bool _locateReady = false;
 
+  /// ความสูงแถบล่างจริง — ปุ่มลอยขวาวางเหนือแถบเสมอไม่ว่า
+  /// แถบจะโตแค่ไหน (panel เด้ง/โหมดวัด/คีย์บอร์ด)
+  double _barHeight = 0;
+  final _barKey = GlobalKey();
+
+  void _syncBarHeight() {
+    // notification มาระหว่าง layout — defer ไปหลังเฟรม
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final h = _barKey.currentContext?.size?.height ?? 0;
+      if (h != _barHeight) setState(() => _barHeight = h);
+    });
+  }
+
   /// ช่องค้นหาแปลงบนแผนที่ + debounce กัน filter 30k ทุก keystroke
   /// focus node ใช้ซ่อน dropdown แนะนำตอนหลุดโฟกัส (เลือกแปลงแล้ว)
   final _searchCtrl = TextEditingController();
@@ -430,6 +445,9 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
   Widget build(BuildContext context) {
     final vm = context.watch<MapViewModel>();
     _ensurePinIcons(vm.draft.length);
+    // วัดแถบล่างหลังทุกเฟรม — notification พลาด first
+    // layout ได้ทำให้ _barHeight ค้าง 0 ปุ่มลอยจมใต้แถบ
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncBarHeight());
     // web: แปลงใหม่เข้ามา (viewport fetch/download) แต่ platform
     // view ไม่ repaint จนกว่าจะมี input — pump เฟรมให้ polygon
     // ชุดใหม่ขึ้นทันที ไม่ต้องเลื่อนจอกระตุก
@@ -564,7 +582,7 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                       myLocationButtonEnabled: false,
                       polygons: _polygons(vm),
                       // วงกลมความคลาดเคลื่อน GPS รอบจุดตัวเอง —
-                      // cyan สดตัดทั้งพื้นภาพดาวเทียม (เขียว/น้ำตาล)
+                      // น้ำเงินสดตัดทั้งพื้นภาพดาวเทียม (เขียว/น้ำตาล)
                       // และสี polygon ทั้งหมด (ม่วง/ทอง/แดง/ส้ม/เหลือง)
                       // ให้เห็นว่าตำแหน่งแม่นแค่ไหนตอนลงจุดวัด
                       circles: {
@@ -578,12 +596,12 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                             circleId: const CircleId('me-acc'),
                             center: _ll(vm.userPos!),
                             radius: vm.gpsAccuracy!
-                                .clamp(3.0, 500.0)
+                                .clamp(50.0, 500.0)
                                 .toDouble(),
-                            fillColor: const Color(0xFF00D2E6)
-                                .withValues(alpha: 0.14),
-                            strokeColor: const Color(0xFF00D2E6)
-                                .withValues(alpha: 0.6),
+                            fillColor: const Color(0xFF2979FF)
+                                .withValues(alpha: 0.15),
+                            strokeColor: const Color(0xFF2979FF)
+                                .withValues(alpha: 0.8),
                             strokeWidth: 2,
                           ),
                       },
@@ -675,16 +693,31 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                     // หลัก: resize GoogleMap ทุกเฟรมลาก)
                     if (!widget.parcelBrowser)
                       Positioned(
+                        // key กัน element หลุดตอน sibling ก่อนหน้า
+                        // โผล่/หาย (progress/error bar ตอนเลื่อนแผนที่)
+                        // — ไม่งั้น MapBottomBar remount, panel หดกลับ
+                        key: const ValueKey('map-bottom-bar'),
                         left: 0,
                         right: 0,
                         bottom: 0,
-                        child: _guardTap(
-                          MapBottomBar(
-                            vm: vm,
-                            movingIndex: _movingIndex,
-                            onFormOpen: (v) => setState(() => _formOpen = v),
-                          ),
-                        ),
+                        child:
+                            NotificationListener<SizeChangedLayoutNotification>(
+                              onNotification: (_) {
+                                _syncBarHeight();
+                                return false;
+                              },
+                              child: SizeChangedLayoutNotifier(
+                                child: _guardTap(
+                                  MapBottomBar(
+                                    key: _barKey,
+                                    vm: vm,
+                                    movingIndex: _movingIndex,
+                                    onFormOpen: (v) =>
+                                        setState(() => _formOpen = v),
+                                  ),
+                                ),
+                              ),
+                            ),
                       ),
                   ],
                 ),
