@@ -16,6 +16,10 @@ import { firstCrossingEdge, measureSurvey, surveyRules, type MeasuredSurvey, typ
 import { plotMeta } from "../serialize"
 import { cutStatuses  } from "../serialize";
 import { randomUUID } from "node:crypto"
+import { pickSeason } from "../plotSeason";
+import { savePhoto, singlePhoto } from "../upload";
+import { activityPhotoJson, assertPhotoSlot } from "../activityPhoto";
+import type { AuthUser } from "../types";
 
 const isoTime = z
   .string()
@@ -106,10 +110,16 @@ const updatePlotBody = z
   message: "ไม่มีข้อมูลให้แก้",
 });
 
-const overlapCheckBody = z.object({
-  survey: surveySchema,
+const overlapCheckBody = z
+.object({
+  survey: surveySchema.optional(),
+  points: z.array(pointSchema).min(surveyRules.minCorners).max(surveyRules.maxCorners).optional(),
   season: seasonText,
   plotId: z.string().trim().min(1).max(64).optional(),
+  farmerId: z.string().trim().min(1).max(64).optional(),
+})
+.refine((value) => value.survey !== undefined || value.points !== undefined, {
+  message: "ต้องมีจุดมุมของแปลง",
 });
 
 const yieldBody = z.object({
@@ -410,7 +420,13 @@ fieldRouter.get(
         items: rows.slice(0, limit).map((row) => ({
             ...plotSummary({
               ...row,
-              farmer: { id:row.farmerId, username: row.username, displayName: row.displayName },
+              farmer: {
+                id: row.farmerId,
+                username: row.username,
+                displayName: row.displayName,
+                phone: row.phone,
+                email: row.email,
+              },
             }),
             outline: ringFromGeoJson(row.outline),
         })),
@@ -420,21 +436,47 @@ fieldRouter.get(
   );
 
 /** Same checks as saving, without saving. Lets the app warn while the farmer is still in the field. */
+/** ชาวไร่ได้ตัวเอง นักส่งเสริมได้ชาวไร่ในความดูแลที่ส่ง farmerId มา */
+async function plotOwnerFor(user: AuthUser, farmerId: string | undefined): Promise<string> {
+  if (user.role === "OFFICER") {
+    if (!farmerId) throw new HttpError(400, "ต้องเลือกชาวไร่");
+    const link = await prisma.farmerCare.findUnique({
+      where: { officerId_farmerId: { officerId: user.id, farmerId } },
+    });
+    if (!link) throw new HttpError(404, "ไม่พบชาวไร่");
+    return farmerId;
+  }
+  if (user.role !== "FARMER") throw new HttpError(403, "เฉพาะชาวไร่ที่สร้างแปลงได้");
+  if (farmerId && farmerId !== user.id) throw new HttpError(403, "บันทึกแปลงได้เฉพาะตัวคุณเอง");
+  return user.id;
+}
+
 fieldRouter.post(
   "/plots/overlap-check",
   route(async (req, res) => {
     const user = currentUser(req);
-    requireFarmer(user);
     const body = overlapCheckBody.parse(req.body);
-    if (!body.plotId) await assertSeason(body.season);
-    if (body.plotId) await ownedPlot(user, body.plotId);
+    let farmerId = user.id;
+    if (body.plotId) {
+      requireFarmer(user);
+      await ownedPlot(user, body.plotId);
+    } else {
+      await assertSeason(body.season);
+      farmerId = await plotOwnerFor(user, body.farmerId);
+    }
 
-    const measured = measureSurvey(body.survey, new Date());
+    const measured = body.survey ? measureSurvey(body.survey, new Date()) : measurePoints(body.points!);
     const rows = await overlappingPlots(prisma, measured.ring, body.season, body.plotId);
+    const conflicts = blockingOverlaps(rows, measured.areaSqm, farmerId);
+    if (conflicts.length > 0) {
+      res.locals.errorText = `ทับ ${conflicts.length} แปลง (ปี ${body.season}): ${conflicts
+        .map((c) => `${c.name ?? "แปลงชาวไร่อื่น"} ${c.overlapPercent}%`)
+        .join(", ")}`;
+    }
     res.json({
       ...areaFields(measured.areaSqm),
       points: measured.ring,
-      conflicts: blockingOverlaps(rows, measured.areaSqm, user.id),
+      conflicts,
     });
   }),
 );
@@ -444,21 +486,9 @@ fieldRouter.post(
   route(async (req, res) => {
     const user = currentUser(req);
     const body = createPlotBody.parse(req.body);
-    const season = body.season ?? body.productionYear ?? "";
+    const season = pickSeason(body.season, body.productionYear) ?? "";
 
-    let farmerId = user.id;
-    if (user.role === "OFFICER") {
-      if (!body.farmerId) throw new HttpError(400, "ต้องเลือกชาวไร่");
-      const link = await prisma.farmerCare.findUnique({
-        where: {officerId_farmerId: {officerId: user.id, farmerId: body.farmerId } },
-      });
-      if (!link) throw new HttpError(404, "ไม่พบชาวไร่");
-      farmerId = body.farmerId;
-    } else if (user.role !== "FARMER") {
-      throw new HttpError(403, "เฉพาะชาวไร่ที่สร้างแปลงได้");
-    } else if (body.farmerId && body.farmerId !== user.id) {
-      throw new HttpError(403, "บันทึกแปลงได้เฉพาะตัวคุณเอง");
-    }
+    const farmerId = await plotOwnerFor(user, body.farmerId);
 
     const plotId = body.id;
     const existing = await prisma.plot.findUnique({ where: { id: plotId }, select: { farmerId: true } });
@@ -783,6 +813,8 @@ fieldRouter.patch(
     const plotId = pathId(req.params.plotId);
     const plot = await visiblePlot(user, plotId);
     const body = updatePlotBody.parse(req.body);
+    const season = pickSeason(body.season, body.productionYear);
+    if (season) await assertSeason(season);
     const survey = body.survey;
     const measured = survey ? measureSurvey(survey, new Date()) : undefined;
     if (measured && user.role !== "FARMER") {
@@ -816,6 +848,7 @@ fieldRouter.patch(
         note: body.note,
         groupKind: body.groupKind,
         cutStatus: body.cutStatus,
+        season,
         areaSqm: measured?.areaSqm,
         centerLat: measured?.center.latitude,
         centerLng: measured?.center.longitude,
@@ -825,7 +858,7 @@ fieldRouter.patch(
      const updated = await tx.plot.updateMany({ where: { id: plotId, version: body.version }, data });
      if (updated.count === 0) return false;
       if (survey && measured) {
-        await assertFits(tx, measured, plot.farmerId, plot.season, plotId);
+        await assertFits(tx, measured, plot.farmerId, season ?? plot.season, plotId);
         await writeBoundary(tx, plotId, measured.ring);
         await tx.plotSurvey.create({ data: surveyRecord(plotId, survey, measured) });
       }
@@ -1550,5 +1583,47 @@ fieldRouter.put(
       cutCaneTons: row.cutCaneTons,
       updatedAt: row.updatedAt.toISOString(),
     });
+  }),
+);
+
+fieldRouter.post(
+  "/plots/:plotId/photo",
+  singlePhoto,
+  route(async (req,res) => {
+    const user = currentUser(req);
+    const plot = await ownedPlot(user, pathId(req.params.plotId));
+    const photoUrl = await savePhoto("plots", req.file);
+    await prisma.plot.update({ where: { id: plot.id }, data: {photoUrl } });
+    res.json({ photoUrl });
+  }),
+);
+
+fieldRouter.get(
+  "/activities/:activityId/photos",
+  route(async (req, res) => {
+    const activityId = pathId(req.params.activityId);
+    const activity = await prisma.plotActivity.findUnique({ where: { id: activityId } });
+    if (!activity) throw new HttpError(404, "ไม่พบกิจกรรม");
+    await visiblePlot(currentUser(req), activity.plotId);
+    const rows = await prisma.activityPhoto.findMany({
+      where: { activityId },
+      orderBy: { createdAt: "asc" },
+    });
+    res.json({ items: rows.map(activityPhotoJson) });
+  }),
+);
+
+fieldRouter.post(
+  "/activities/:activityId/photos",
+  singlePhoto,
+  route(async (req, res) => {
+    const activityId = pathId(req.params.activityId);
+    const activity = await prisma.plotActivity.findUnique({ where: { id: activityId } });
+    if (!activity) throw new HttpError(404, "ไม่พบกิจกรรม");
+    await visiblePlot(currentUser(req), activity.plotId);
+    assertPhotoSlot(await prisma.activityPhoto.count({ where: { activityId } }));
+    const url = await savePhoto("activities", req.file);
+    const row = await prisma.activityPhoto.create({ data: { activityId, url } });
+    res.status(201).json(activityPhotoJson(row));
   }),
 );

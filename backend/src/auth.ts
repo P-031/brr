@@ -82,5 +82,8 @@ export async function authenticate(req: Request): Promise<void> {
     username: user.username,
     role: user.role,
     displayName: user.displayName,
+    phone: user.phone,
+    email: user.email,
+    photoUrl: user.photoUrl,
   };
 }

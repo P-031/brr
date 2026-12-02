@@ -23,6 +23,8 @@ export const env = {
     process.env.NODE_ENV !== "production" || process.env.ALLOW_ISSUER_ALIASES === "1",
   ),
   keycloakClientId: required("KEYCLOAK_CLIENT_ID"),
+  keycloakAdminClientId: process.env.KEYCLOAK_ADMIN_CLIENT_ID?.trim() ?? "",
+  keycloakAdminClientSecret: process.env.KEYCLOAK_ADMIN_CLIENT_SECRET?.trim() ?? "",
   corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
 };
 
