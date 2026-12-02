@@ -146,9 +146,9 @@ extension _MapViewSections on _MapBodyState {
                       child: const Padding(
                         padding: EdgeInsets.all(6),
                         child: Icon(
-                          Icons.close,
-                          size: 30,
-                          color: Colors.black54,
+                          Iconsax.close_circle,
+                          size: 28,
+                          color: Colors.black38,
                         ),
                       ),
                     ),
@@ -385,6 +385,17 @@ extension _MapViewSections on _MapBodyState {
                               vm.recordSearch(p.name);
                               FocusScope.of(context).unfocus();
                               _fitPoints(vm, p.points);
+                              // เลือกแปลงเดียวเป๊ะ → เด้ง info sheet
+                              // เลย (flow เดียวกับกดพิกัด) — delay
+                              // พ้นหน้าต่าง _uiTapRecent
+                              if (widget.parcelBrowser) {
+                                Future.delayed(
+                                  const Duration(milliseconds: 450),
+                                  () {
+                                    if (mounted) _showParcelInfo(p, vm);
+                                  },
+                                );
+                              }
                             },
                             child: Padding(
                               padding: const EdgeInsets.symmetric(

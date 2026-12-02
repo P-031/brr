@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { LatLng } from "./area";
+import { ringFromGeoJson } from "./geojsonRing";
 import { prisma } from "./prisma";
 
 type Db = Pick<typeof prisma, "$executeRaw" | "$queryRaw">;
@@ -25,6 +26,8 @@ export type MapPlotRow = {
   farmerId: string;
   username: string;
   displayName: string;
+  phone: string | null;
+  email: string | null;
   season: string;
   outline: string | null;
 };
@@ -47,13 +50,7 @@ function polygonGeoJson(ring: LatLng[]): string {
   return JSON.stringify({ type: "Polygon", coordinates: [coordinates] });
 }
 
-export function ringFromGeoJson(text: string | null): LatLng[] {
-  if (!text) return [];
-  const geometry = JSON.parse(text) as { coordinates?: number[][][] };
-  const outer = geometry.coordinates?.[0] ?? [];
-  const points = outer.map(([longitude, latitude]) => ({ latitude, longitude }));
-  return points.slice(0, -1);
-}
+export { ringFromGeoJson };
 
 export async function writeBoundary(db: Db, plotId: string, ring: LatLng[]): Promise<void> {
   await db.$executeRaw`
@@ -131,7 +128,7 @@ const tolerance = Math.max(box.east - box.west, box.north - box.south) / 2000;
 return prisma.$queryRaw<MapPlotRow[]>`
   SELECT p.id, p.name, p.variety, p."areaSqm", p."centerLat", p."centerLng", p.version,
          p."surveyedAt", p."createdAt", p."updatedAt", p."farmerId", p.season, p.status,
-         u.username, u."displayName",
+         u.username, u."displayName", u.phone, u.email,
          ST_AsGeoJSON(ST_SimplifyPreserveTopology(p.boundary, ${tolerance}::float8)) AS outline
   FROM "Plot" p
   JOIN "User" u ON u.id = p."farmerId"

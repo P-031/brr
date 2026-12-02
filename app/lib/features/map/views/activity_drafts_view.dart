@@ -356,7 +356,16 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFFF4F4F4),
-    appBar: brrAppBar('นำส่งกิจกรรมที่บันทึกไว้ในเครื่อง'),
+    appBar: brrAppBar(
+      'นำส่งกิจกรรมที่บันทึกไว้ในเครื่อง',
+      actions: [
+        IconButton(
+          tooltip: 'รีเฟรช',
+          icon: const Icon(Icons.autorenew, size: 26),
+          onPressed: _reload,
+        ),
+      ],
+    ),
     body: FutureBuilder<List<ActivityDraft>>(
       future: _items,
       builder: (context, snap) {

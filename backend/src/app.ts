@@ -10,6 +10,7 @@ import { fieldRouter } from "./routes/plots";
 import { sessionRouter } from "./routes/session";
 import { syncRouter } from "./routes/sync";
 import { metaRouter } from "./routes/meta";
+import {  uploadDir } from "./upload";
 
 export function createApp() {
   const app = express();
@@ -31,7 +32,8 @@ export function createApp() {
         return;
       }
       res.on("finish", () => {
-        const line = `${req.method} ${req.originalUrl} ${res.statusCode}`;
+        const reason = typeof res.locals.errorText === "string" ? ` - ${res.locals.errorText}` : "";
+        const line = `${req.method} ${req.originalUrl} ${res.statusCode}${reason}`;
         if (res.statusCode >= 400) console.error(`\x1b[31m${line}\x1b[0m`);
         else console.log(line);
       });
@@ -64,6 +66,7 @@ export function createApp() {
   app.use("/api/v1/auth/refresh", rateLimit({ ...limitOptions, max: 30 }));
   app.use(sessionRouter);
   app.use(requireAuth);
+  app.use("/uploads", express.static(uploadDir));
   app.use(accountRouter);
   app.use(metaRouter);
   app.use(fieldRouter);

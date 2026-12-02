@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
+import 'package:brr/core/android_map_setup_stub.dart'
+    if (dart.library.io) 'package:brr/core/android_map_setup_io.dart';
 import 'package:brr/core/services/api_client.dart';
 import 'package:brr/core/services/app_route_observer.dart';
 import 'package:brr/core/theme/app_theme.dart';
@@ -13,6 +15,10 @@ import 'package:brr/features/auth/viewmodels/auth_viewmodel.dart';
 import 'package:brr/features/auth/views/auth_gate.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // ไม่ await — ช่วงล็อกอินยาวพอให้ Maps SDK เตรียมตัวเสร็จ
+  // ก่อนผู้ใช้กดเข้าหน้าแผนที่
+  unawaited(prepareAndroidMaps());
   // Global error boundary — async error ที่หลุดทุก try/catch จะมาที่
   // นี่แทนที่จะหายเงียบ; เป็นจุดเดียวที่ต่อ crash reporting
   // (Sentry/Crashlytics) ได้ทีหลังโดยไม่แก้โค้ดอื่น

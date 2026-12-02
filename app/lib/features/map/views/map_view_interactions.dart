@@ -540,18 +540,33 @@ extension _MapInteractions on _MapBodyState {
         for (final p in remote) ...p.points,
         for (final p in remote) p.center,
       ]);
+      // เจอแปลงเดียวพอดี → เด้ง info sheet ให้เลย (flow เดียวกับ
+      // ค้นพิกัดที่ตกในแปลง) — delay ให้พ้นหน้าต่าง _uiTapRecent
+      if (remote.length == 1 && widget.parcelBrowser) {
+        final hit = remote.first;
+        Future.delayed(const Duration(milliseconds: 450), () {
+          if (mounted) _showParcelInfo(hit, vm);
+        });
+      }
       return;
     }
     _fitPoints(vm, [for (final p in vm.renderableParcels) ...p.points]);
   }
 
-  /// ค้นหาด้วยพิกัด — บินไปจุดที่พิมพ์อย่างเดียว เหมือนกดเลือก
-  /// suggestion (อยากดูรายละเอียดค่อยแตะ polygon เอง)
+  /// ค้นหาด้วยพิกัด — บินไปจุดที่พิมพ์; จุดตกในแปลงไหนเด้ง info
+  /// sheet แปลงนั้นด้วย (โหมดแผนที่แปลงเท่านั้น) — delay ให้พ้น
+  /// หน้าต่าง _uiTapRecent ที่กัน map-tap ทะลุจากปุ่มลอย
   void _goToCoord(MapViewModel vm) {
     final pt = vm.coordQuery;
     if (pt == null) return;
     FocusScope.of(context).unfocus();
     _animate(CameraUpdate.newLatLngZoom(LatLng(pt.latitude, pt.longitude), 17));
+    final hit = vm.parcelAt(pt);
+    if (hit != null && widget.parcelBrowser) {
+      Future.delayed(const Duration(milliseconds: 450), () {
+        if (mounted) _showParcelInfo(hit, vm);
+      });
+    }
   }
 
   /// บรรทัดรองใน dropdown แนะนำ — ชาวไร่ • พื้นที่ (ไร่-งาน-วา)

@@ -31,6 +31,7 @@ export const summarySelect = {
   prevPlotNo: true,
   caneType: true,
   caneVariety: true,
+  photoUrl: true,
   ownership: true,
   terrain: true,
   hasLoss: true,
@@ -43,7 +44,7 @@ export const summarySelect = {
   plantedAt: true,
   maintainGroup: true,
   harvestGroup: true,
-  farmer: { select: { id: true, username: true, displayName: true } },
+  farmer: { select: { id: true, username: true, displayName: true, phone: true, email: true } },
 } satisfies Prisma.PlotSelect;
 
 export type PlotSummaryRow = Prisma.PlotGetPayload<{ select: typeof summarySelect }>;
