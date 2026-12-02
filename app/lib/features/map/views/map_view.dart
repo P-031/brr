@@ -24,6 +24,7 @@ import 'package:brr/features/map/viewmodels/plot_download_viewmodel.dart';
 import 'package:brr/features/map/views/drafts_view.dart';
 import 'package:brr/features/map/views/plot_download_view.dart';
 import 'package:brr/features/map/widgets/map_bottom_bar.dart';
+import 'package:brr/features/map/widgets/map_mount.dart';
 import 'package:brr/features/map/widgets/map_skeleton.dart';
 import 'package:brr/features/map/widgets/map_widgets.dart';
 import 'package:brr/features/map/widgets/parcel_info_sheet.dart';
@@ -167,6 +168,11 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
   /// remount after the form closes keeps the user's last camera.
   bool _didInitialLocate = false;
 
+  /// transition ของหน้านี้จบแล้ว — ค่อย mount GoogleMap
+  /// สร้าง platform view ระหว่างหน้าเลื่อนทำให้กดแล้วหน่วง
+  bool _routeSettled = false;
+  VoidCallback? _cancelMapMount;
+
   /// กล้องที่ผู้ใช้ดูค้างไว้รอบก่อน — โหลดจากเครื่องตอนเปิดหน้า;
   /// มีค่า = กลับจุดเดิมแทน auto-locate (ใช้เฉพาะ mount แรก)
   ({double lat, double lng, double zoom})? _savedCamera;
@@ -217,6 +223,9 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     if (route != null) appRouteObserver.subscribe(this, route);
+    _cancelMapMount ??= mountMapAfterTransition(context, () {
+      if (mounted) setState(() => _routeSettled = true);
+    });
   }
 
   @override
@@ -317,6 +326,7 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
   @override
   void dispose() {
     appRouteObserver.unsubscribe(this);
+    _cancelMapMount?.call();
     // คืน pointer events เผื่อ platform view ถูก recycle — element
     // เก็บ inline style ไว้ ถ้าค้าง none แผนที่หน้าถัดไปจะกดไม่ได้
     if (_routeCovered) setMapPointerEvents(true);
@@ -457,7 +467,7 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
         // + crossfade ให้เปลี่ยนผ่านนุ่ม ไม่ตัดจอทีเดียว
         body: AnimatedSwitcher(
           duration: const Duration(milliseconds: 350),
-          child: vm.loading || !_locateReady
+          child: vm.loading || !_locateReady || !_routeSettled
               ? MapSkeleton(
                   key: const ValueKey('skel'),
                   parcelBrowser: widget.parcelBrowser,
