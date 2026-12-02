@@ -131,25 +131,34 @@ class AuthViewModel extends ChangeNotifier {
     if (s == null) return;
     try {
       final res = await api.get(ApiConfig.accountMePath);
-      // session เปลี่ยนระหว่างรอ (refresh/logout) → ทิ้ง ห้ามเขียนทับ
-      if (res.statusCode != 200 || !identical(_session, s)) return;
+      // เทียบ user.id ไม่ใช่ object identity — request อาจ trigger
+      // token refresh กลางทาง (session เป็น object ใหม่แต่ยังคนเดิม);
+      // ทิ้งเฉพาะตอนคนละ user (logout→login คนอื่นระหว่างรอ)
+      final cur = _session;
+      if (res.statusCode != 200 ||
+          cur == null ||
+          cur.user.id != s.user.id) {
+        return;
+      }
       final body = jsonDecode(res.body);
       if (body is! Map) return;
+      // เขียนทับบน session ปัจจุบัน (cur) ไม่ใช่ s — token ที่
+      // rotate ระหว่างรอต้องไม่ถูกเขียนกลับ
       _session = AuthSession(
-        accessToken: s.accessToken,
+        accessToken: cur.accessToken,
         user: UserProfile(
-          id: s.user.id,
-          username: s.user.username,
-          name: s.user.name,
+          id: cur.user.id,
+          username: cur.user.username,
+          name: cur.user.name,
           email: body['email']?.toString(),
           phone: body['phone']?.toString(),
-          photoPath: s.user.photoPath,
-          role: s.user.role,
-          zone: s.user.zone,
+          photoPath: cur.user.photoPath,
+          role: cur.user.role,
+          zone: cur.user.zone,
         ),
-        refreshToken: s.refreshToken,
-        idToken: s.idToken,
-        accessTokenExpiry: s.accessTokenExpiry,
+        refreshToken: cur.refreshToken,
+        idToken: cur.idToken,
+        accessTokenExpiry: cur.accessTokenExpiry,
       );
       notifyListeners();
     } catch (_) {}
@@ -437,6 +446,9 @@ class AuthViewModel extends ChangeNotifier {
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
       unawaited(DraftsViewModel.seedQueuedCount());
+      // session ใหม่มาจาก id_token claims (ไม่มี phone/email จริง)
+      // — ดึงจาก backend ทับทุกครั้งที่ refresh ไม่งั้นค่าหาย
+      unawaited(_hydrateAccount());
     } on AuthException {
       await _clear();
     } catch (_) {
