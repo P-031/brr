@@ -210,10 +210,15 @@ class _NotificationTile extends StatelessWidget {
 
   final NotificationItem n;
 
-  /// กดการ์ด = เปิดหน้าสถานะแปลงเสมอ
+  /// กดการ์ด = ไปหน้าสถานะแปลง เลือก tab+ไฮไลต์การ์ดคำขอ
+  /// ที่แจ้งเตือนอ้างถึง (requestId null = หน้าปกติ) —
+  /// ทุก role เป็นแบบเดียวกัน
   void _open(BuildContext context) {
-    Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => const ParcelStatusView()));
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ParcelStatusView(focusId: n.requestId),
+      ),
+    );
   }
 
   @override

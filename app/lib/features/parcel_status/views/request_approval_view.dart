@@ -18,19 +18,25 @@ import 'package:brr/core/widgets/dialog_title.dart';
 /// ไม่อนุมัติ = PATCH /plot-requests/:id ย้อนกลับไม่ได้เลยมี
 /// confirm ทุกครั้ง
 class RequestApprovalView extends StatelessWidget {
-  const RequestApprovalView({super.key});
+  const RequestApprovalView({super.key, this.focusId});
+
+  /// เจาะจงคำขอ id เดียว — ใช้ตอนเปิดจากการ์ดแจ้งเตือน
+  /// (null = แสดงทั้งหมด)
+  final String? focusId;
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       create: createParcelStatusViewModel,
-      child: const _Body(),
+      child: _Body(focusId: focusId),
     );
   }
 }
 
 class _Body extends StatefulWidget {
-  const _Body();
+  const _Body({this.focusId});
+
+  final String? focusId;
 
   @override
   State<_Body> createState() => _BodyState();
@@ -39,6 +45,16 @@ class _Body extends StatefulWidget {
 class _BodyState extends State<_Body> {
   /// id คำขอที่กำลัง PATCH — ปุ่มใบนั้น disable กันกดซ้ำ
   final Set<String> _busy = {};
+
+  /// กรองเหลือคำขอเดียวตอนเปิดจากแจ้งเตือน — ปุ่ม "ดูทั้งหมด"
+  /// เคลียร์กลับ list เต็ม
+  String? _focusId;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusId = widget.focusId;
+  }
 
   /// เรียงคำขอตามเวลาส่ง — ใหม่สุดก่อนเป็นค่าเริ่มต้น
   bool _newestFirst = true;
@@ -154,17 +170,17 @@ class _BodyState extends State<_Body> {
         final tb = b.createdAt ?? DateTime(0);
         return _newestFirst ? tb.compareTo(ta) : ta.compareTo(tb);
       });
-    final shown = _query.isEmpty
-        ? pending
-        : [
-            for (final r in pending)
-              if (looseContains(
-                '${r.plotName} ${r.requester ?? ''} ${r.kindLabel} '
-                '${r.productionYear ?? ''}',
-                _query,
-              ))
-                r,
-          ];
+    final shown = [
+      for (final r in pending)
+        if ((_focusId == null || r.id == _focusId) &&
+            (_query.isEmpty ||
+                looseContains(
+                  '${r.plotName} ${r.requester ?? ''} ${r.kindLabel} '
+                  '${r.productionYear ?? ''}',
+                  _query,
+                )))
+          r,
+    ];
     return Scaffold(
       appBar: brrAppBar('อนุมัติคำขอ'),
       body: Column(
@@ -179,10 +195,7 @@ class _BodyState extends State<_Body> {
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 hintText: 'ค้นหา ชื่อแปลง, ผู้ส่ง, ประเภทคำขอ',
-                hintStyle: const TextStyle(
-                  fontSize: 14,
-                  color: Colors.black38,
-                ),
+                hintStyle: const TextStyle(fontSize: 14, color: Colors.black38),
                 prefixIcon: const Icon(
                   Iconsax.search_normal_1,
                   size: 24,
@@ -222,6 +235,26 @@ class _BodyState extends State<_Body> {
               ),
             ),
           ),
+          // เปิดจากการ์ดแจ้งเตือน — กรองเหลือคำขอใบนั้นใบเดียว
+          // แถบนี้ให้ทางกลับไป list เต็ม
+          if (_focusId != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'แสดงเฉพาะคำขอจากการแจ้งเตือน',
+                      style: TextStyle(fontSize: 15, color: Colors.black54),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _focusId = null),
+                    child: const Text('ดูทั้งหมด'),
+                  ),
+                ],
+              ),
+            ),
           // แถบเครื่องมือ — เรียงใหม่/เก่า + รีเฟรช
           // ชุดเดียวกับหน้าสถานะแปลง
           Padding(
@@ -259,7 +292,9 @@ class _BodyState extends State<_Body> {
                 : shown.isEmpty
                 ? Center(
                     child: Text(
-                      _query.isEmpty
+                      _focusId != null
+                          ? 'คำขอนี้ถูกตัดสินไปแล้ว'
+                          : _query.isEmpty
                           ? 'ไม่มีคำขอรอตัดสิน'
                           : 'ไม่พบคำขอที่ค้นหา',
                       style: const TextStyle(fontSize: 19),

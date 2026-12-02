@@ -18,20 +18,26 @@ import 'package:brr/core/widgets/error_retry_view.dart';
 /// ชื่อ tab มาจาก backend (/meta/options → parcelStatuses) เสมอ;
 /// รายการแปลงจะต่อเมื่อมี endpoint (ดู ParcelStatusViewModel)
 class ParcelStatusView extends StatelessWidget {
-  const ParcelStatusView({super.key});
+  const ParcelStatusView({super.key, this.focusId});
+
+  /// id คำขอที่เจาะจง — เปิดจากการ์ดแจ้งเตือน: เลือก tab สถานะ
+  /// ของคำขอนั้นให้ + ไฮไลต์การ์ด (null = tab แรกตามปกติ)
+  final String? focusId;
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       // DI ผ่าน app_di — VM ไม่เห็น BuildContext
       create: createParcelStatusViewModel,
-      child: const _Body(),
+      child: _Body(focusId: focusId),
     );
   }
 }
 
 class _Body extends StatefulWidget {
-  const _Body();
+  const _Body({this.focusId});
+
+  final String? focusId;
 
   @override
   State<_Body> createState() => _BodyState();
@@ -49,9 +55,16 @@ class _BodyState extends State<_Body> {
   Widget build(BuildContext context) {
     final vm = context.watch<ParcelStatusViewModel>();
     final tabs = vm.statuses;
+    // เปิดจากแจ้งเตือน → กระโดดไป tab สถานะของคำขอนั้นก่อน;
+    // ผู้ใช้กดเลือก tab เองแล้วให้ตามมือผู้ใช้
+    final focus = widget.focusId == null
+        ? null
+        : vm.requestById(widget.focusId!);
     final sel = tabs.contains(_status)
         ? _status!
-        : (tabs.isEmpty ? null : tabs.first);
+        : (focus != null && tabs.contains(focus.status)
+              ? focus.status
+              : (tabs.isEmpty ? null : tabs.first));
     if (_keys.length != tabs.length) {
       _keys = List.generate(tabs.length, (_) => GlobalKey());
     }
@@ -63,6 +76,12 @@ class _BodyState extends State<_Body> {
             final tb = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
             return _newestFirst ? tb.compareTo(ta) : ta.compareTo(tb);
           }));
+    // เปิดจากแจ้งเตือน → การ์ดที่อ้างถึงขึ้นบนสุดเสมอ เห็นทันที
+    // ไม่ต้องเลื่อนหา
+    if (widget.focusId != null) {
+      final fi = items.indexWhere((e) => e.id == widget.focusId);
+      if (fi > 0) items.insert(0, items.removeAt(fi));
+    }
     // Material ครอบเอง — view นี้ถูก push เป็นหน้าเต็มจาก
     // หน้าแจ้งเตือนด้วย (ไม่มี Scaffold คุ้มเหมือนตอนฝังใน
     // MainView) ไม่มี Material ancestor = พื้นดำ + ตัวอักษร
@@ -220,6 +239,7 @@ class _BodyState extends State<_Body> {
                       r: items[i],
                       status: sel!,
                       loader: vm.satThumb,
+                      focused: items[i].id == widget.focusId,
                     ),
                   ),
           ),
@@ -289,11 +309,15 @@ class _RequestCard extends StatelessWidget {
     required this.r,
     required this.status,
     required this.loader,
+    this.focused = false,
   });
 
   final PlotRequestEntry r;
   final String status;
   final SatThumbLoader loader;
+
+  /// การ์ดที่แจ้งเตือนอ้างถึง — ขอบเขียวหนาให้เห็นชัดทันที
+  final bool focused;
 
   String _thaiDate(DateTime? d) {
     if (d == null) return '';
@@ -327,7 +351,10 @@ class _RequestCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.grey.shade400, width: 1.5),
+        side: BorderSide(
+          color: focused ? AppColors.gold : Colors.grey.shade400,
+          width: focused ? 2.5 : 1.5,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

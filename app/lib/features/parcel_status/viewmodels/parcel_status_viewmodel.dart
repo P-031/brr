@@ -48,6 +48,15 @@ class ParcelStatusViewModel extends ChangeNotifier {
   List<PlotRequestEntry> requestsOf(String status) =>
       _requests.where((r) => r.status == status).toList();
 
+  /// คำขอใบเดียวตาม id — การ์ดแจ้งเตือนส่ง requestId มาเจาะจง
+  /// tab/การ์ดของคำขอนั้น
+  PlotRequestEntry? requestById(String id) {
+    for (final r in _requests) {
+      if (r.id == id) return r;
+    }
+    return null;
+  }
+
   /// คำขอที่ยังไม่ตัดสิน — หน้าอนุมัติใช้ (backend ตั้งชื่อ
   /// สถานะเริ่มต้นว่า "รออนุมัติ" ตรงตัวเลือก parcelStatuses)
   List<PlotRequestEntry> get pending =>
