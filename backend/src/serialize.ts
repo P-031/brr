@@ -85,7 +85,8 @@ export function plotSummary(plot: {
   plantedAt?: Date | null;
   maintainGroup?: string | null;
   harvestGroup?: string | null;
-  farmer: { id: string; username: string; displayName: string };
+  photoUrl?: string | null;
+  farmer: { id: string, username: string, displayName: string, phone: string | null, email: string | null };
 }) {
   return {
     id: plot.id,
@@ -98,10 +99,13 @@ export function plotSummary(plot: {
     surveyedAt: plot.surveyedAt?.toISOString() ?? null,
     createdAt: plot.createdAt.toISOString(),
     updatedAt: plot.updatedAt.toISOString(),
+    photoUrl: plot.photoUrl ?? null,
     farmer: {
       id: plot.farmer.id,
       username: plot.farmer.username,
       displayName: plot.farmer.displayName,
+      phone: plot.farmer.phone ?? null,
+      email: plot.farmer.email ?? null,
     },
     productionYear: plot.season === "" ? null : plot.season,
     status: plot.status ?? null,

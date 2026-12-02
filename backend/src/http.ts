@@ -26,6 +26,7 @@ export function route(handler: (req: Request, res: Response) => Promise<void>) {
 
 export function errorHandler(error: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (error instanceof ZodError) {
+    res.locals.errorText = error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(", ");
     res.status(400).json({
       error: "ข้อมูลไม่ถูกต้อง",
       details: error.issues.map((issue) => ({
@@ -37,6 +38,7 @@ export function errorHandler(error: unknown, _req: Request, res: Response, _next
   }
 
   if (error instanceof HttpError) {
+    res.locals.errorText = error.message;
     res.status(error.status).json({ ...error.extra, error: error.message });
     return;
   }

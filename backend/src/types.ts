@@ -6,6 +6,9 @@ export type AuthUser = {
   username: string;
   role: AppRole;
   displayName: string;
+  phone: string | null;
+  email: string | null;
+  photoUrl: string | null;
 };
 
 declare global {

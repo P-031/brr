@@ -4,6 +4,9 @@ import { currentUser } from "../auth";
 import { HttpError, route } from "../http";
 import { prisma } from "../prisma";
 import { publicProfile } from "../serialize";
+import { emptyToNull, passwordBody, profileBody } from "../profile";
+import { checkPassword, setPassword } from "../keycloakAdmin";
+import { savePhoto, singlePhoto } from "../upload";
 
 export const accountRouter = Router();
 
@@ -20,7 +23,56 @@ accountRouter.get(
   "/me",
   route(async (req, res) => {
     const user = currentUser(req);
-    res.json({ ...publicProfile(user), keycloakId: user.keycloakId });
+    res.json({ ...publicProfile(user), keycloakId: user.keycloakId, phone: user.phone, email: user.email, photoUrl: user.photoUrl  });
+  }),
+);
+
+accountRouter.patch(
+  "/me",
+  route(async (req, res) => {
+    const user = currentUser(req);
+    const body = profileBody.parse(req.body);
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        phone: emptyToNull(body.phone),
+        email: emptyToNull(body.email),
+      },
+    });
+    res.json({
+      ...publicProfile(updated),
+      keycloakId: updated.keycloakId,
+      phone: updated.phone,
+      email: updated.email,
+      photoUrl: updated.photoUrl,
+    });
+  }),
+);
+
+accountRouter.post(
+  "/me/photo",
+  singlePhoto,
+  route(async (req, res) => {
+    const user = currentUser(req);
+    const photoUrl = await savePhoto("profiles", req.file);
+    await prisma.user.update({ where: { id: user.id }, data: { photoUrl }});
+    res.json({ photoUrl });
+  })
+)
+
+accountRouter.put(
+  "/me/password",
+  route(async (req, res) => {
+    const user = currentUser(req);
+    const parsed = passwordBody.safeParse(req.body);
+    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "ข้อมูลไม่ถูกต้อง");
+    const { currentPassword, newPassword } = parsed.data;
+
+    if (!(await checkPassword(user.username, currentPassword))) {
+      throw new HttpError(400, "รหัสผ่านเดิมไม่ถูกต้อง");
+    }
+    await setPassword(user.keycloakId, newPassword);
+    res.status(204).send();
   }),
 );
 
