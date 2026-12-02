@@ -26,10 +26,7 @@ Future<void> showResultDialog(
         Expanded(
           child: Text(
             title,
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
         ),
       ],
@@ -41,6 +38,7 @@ Future<void> showResultDialog(
             constraints: const BoxConstraints(maxWidth: 360),
             child: Text(
               message,
+              textAlign: TextAlign.start,
               style: const TextStyle(
                 fontSize: 18,
                 height: 1.5,
@@ -54,12 +52,8 @@ Future<void> showResultDialog(
     actions: [
       FilledButton(
         style: FilledButton.styleFrom(
-          backgroundColor:
-              success ? AppColors.green : const Color(0xFFDC4444),
-          padding: const EdgeInsets.symmetric(
-            horizontal: 24,
-            vertical: 12,
-          ),
+          backgroundColor: success ? AppColors.green : const Color(0xFFDC4444),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         ),
         onPressed: () => Navigator.of(ctx).pop(),
         child: const Text('ตกลง', style: TextStyle(fontSize: 18)),

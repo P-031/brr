@@ -7,7 +7,9 @@ import 'package:brr/features/map/models/parcel_meta.dart';
 /// A land parcel fetched from the backend — boundary coordinates plus
 /// a display name. Area is computed locally with the shoelace formula.
 class Parcel {
-  const Parcel({
+  // ไม่ const — มี mutable lazy cache (`_searchable`) สำหรับ
+  // ข้อความค้นหาแผนที่ (คำนวณครั้งเดียวแทนต่อ string ทุก keystroke)
+  Parcel({
     required this.id,
     required this.name,
     required this.points,
@@ -117,6 +119,22 @@ class Parcel {
 
   /// รหัสแปลง = เลข `#NNN` ท้ายชื่อ (schema ไม่มีฟิลด์ code แยก)
   String? get plotCode => RegExp(r'#\s*(\d+)\s*$').firstMatch(name)?.group(1);
+
+  /// ข้อความรวมสำหรับค้นหาแปลง — lazy cache ครั้งเดียวต่อแปลง
+  /// (เดิม `MapViewModel._matchesSearch` ต่อ string ใหม่ทุกแปลง
+  /// ทุก keystroke — หมื่นแปลง × พิมพ์ทีละตัว = jank บนเครื่องอ่อน)
+  String? _searchable;
+  String get searchable {
+    var s = _searchable;
+    if (s == null) {
+      final farmer = meta?['farmer'];
+      s = '$name ${owner ?? ''} ${meta?.farmerName ?? ''} '
+          '${meta?.farmerId ?? ''} ${meta?.rootNo ?? ''} '
+          '${farmer is Map ? '${farmer['username'] ?? ''} ${farmer['displayName'] ?? ''}' : ''}';
+      _searchable = s;
+    }
+    return s;
+  }
 
   LatLng get center {
     if (centerOverride != null) return centerOverride!;

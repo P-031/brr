@@ -33,7 +33,7 @@ class _WalkStatus extends StatelessWidget {
               ? vm.autoPaused
                     ? 'GPS แย่ — พักอัตโนมัติ (${vm.draft.length} จุด)'
                     : 'หยุดพักชั่วคราว (${vm.draft.length} จุด)'
-              : 'เดินวัดอยู่… ${vm.draft.length} จุด',
+              : 'ปักพิกัดแล้ว ${vm.draft.length} จุด',
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         const SizedBox(width: 8),

@@ -352,9 +352,9 @@ class _BodyState extends State<_Body> with RouteAware {
                                   FocusScope.of(context).unfocus();
                                 },
                                 child: const Icon(
-                                  Iconsax.close_circle5,
-                                  size: 26,
-                                  color: Colors.black45,
+                                  Icons.close,
+                                  size: 30,
+                                  color: Colors.black54,
                                 ),
                               ),
                         filled: true,

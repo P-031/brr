@@ -311,13 +311,23 @@ class _PlotProjectSheetState extends State<_PlotProjectSheet> {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      'แปลง: ${p.landNo}'
-                      '${p.plotCode != null ? ' #${p.plotCode}' : ''}'
-                      ' (${p.areaThai})',
-                      style: const TextStyle(
-                        fontSize: 17.5,
-                        color: Colors.black54,
+                    Text.rich(
+                      TextSpan(
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87,
+                          height: 1.35,
+                        ),
+                        children: [
+                          const TextSpan(text: 'แปลง: '),
+                          TextSpan(
+                            text: '${p.landNo}'
+                                '${p.plotCode != null ? ' #${p.plotCode}' : ''}',
+                            style: const TextStyle(color: AppColors.green),
+                          ),
+                          TextSpan(text: '\nพื้นที่: ${p.areaThai}'),
+                        ],
                       ),
                     ),
                   ],
@@ -426,13 +436,14 @@ class _PlotProjectSheetState extends State<_PlotProjectSheet> {
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  foregroundColor: Colors.black54,
+                  foregroundColor: const Color(0xFFD32F2F),
                 ),
                 onPressed: () => setState(_selected.clear),
                 child: const Text(
                   'ล้าง',
                   style: TextStyle(
                     fontSize: 16,
+                    fontWeight: FontWeight.bold,
                     decoration: TextDecoration.underline,
                   ),
                 ),
@@ -519,7 +530,7 @@ class _PlotProjectSheetState extends State<_PlotProjectSheet> {
               const SizedBox(width: 12),
               Expanded(
                 flex: 3,
-                child: FilledButton.icon(
+                child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.green,
                     padding: const EdgeInsets.symmetric(vertical: 14),
@@ -528,8 +539,7 @@ class _PlotProjectSheetState extends State<_PlotProjectSheet> {
                     ),
                   ),
                   onPressed: _saving || _items.isEmpty ? null : _save,
-                  icon: const Icon(Iconsax.save_2, size: 22),
-                  label: Text(
+                  child: Text(
                     _saving ? 'กำลังบันทึก…' : 'บันทึกข้อมูลโครงการ',
                     style: const TextStyle(
                       fontSize: 17.5,

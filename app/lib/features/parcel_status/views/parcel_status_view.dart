@@ -335,7 +335,7 @@ class _RequestCard extends StatelessWidget {
                         text: TextSpan(
                           text: _landNo,
                           style: const TextStyle(
-                            fontSize: 18,
+                            fontSize: 20,
                             fontWeight: FontWeight.bold,
                             color: Colors.black87,
                           ),
@@ -344,7 +344,7 @@ class _RequestCard extends StatelessWidget {
                               TextSpan(
                                 text: '  #$_plotCode',
                                 style: const TextStyle(
-                                  fontSize: 16,
+                                  fontSize: 18,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.green,
                                 ),

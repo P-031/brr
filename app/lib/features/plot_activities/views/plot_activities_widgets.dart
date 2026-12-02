@@ -70,129 +70,146 @@ class _PlotCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = item;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      elevation: 0,
-      clipBehavior: Clip.antiAlias,
-      color: const Color(0xFFF2F2F2),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: selected ? AppColors.gold : const Color(0xFFE0E0E0),
-          width: selected ? 3 : 1,
-        ),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // รูปแปลงดาวเทียมแบนเนอร์เต็มกว้าง (แบบเดียวกับการ์ด
-            // หน้าสถานะแปลง) — width ต้องเป็นตัวเลขจริงเพราะ loader
-            // เอาไป round() ขอ tile
-            Stack(
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          elevation: 0,
+          clipBehavior: Clip.antiAlias,
+          color: const Color(0xFFF2F2F2),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: selected ? AppColors.gold : const Color(0xFFE0E0E0),
+              width: selected ? 3 : 1,
+            ),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                LayoutBuilder(
-                  builder: (context, c) => SatelliteThumb(
-                    points: p.points,
-                    cacheKey: p.id,
-                    loader: loader,
-                    fallback: ParcelOutline(points: p.points),
-                    width: c.maxWidth,
-                    height: 120,
-                    radius: 0,
-                  ),
-                ),
-                // ป้ายติ๊กทองมุมขวาบนรูป — บอกว่าเลือกอยู่
-                if (selected)
-                  const Positioned(
-                    top: 8,
-                    right: 8,
-                    child: CircleAvatar(
-                      radius: 14,
-                      backgroundColor: AppColors.gold,
-                      child: Icon(
-                        Iconsax.tick_circle,
-                        size: 20,
-                        color: Colors.white,
+                // รูปแปลงดาวเทียมแบนเนอร์เต็มกว้าง (แบบเดียวกับการ์ด
+                // หน้าสถานะแปลง) — width ต้องเป็นตัวเลขจริงเพราะ loader
+                // เอาไป round() ขอ tile
+                Stack(
+                  children: [
+                    LayoutBuilder(
+                      builder: (context, c) => SatelliteThumb(
+                        points: p.points,
+                        cacheKey: p.id,
+                        loader: loader,
+                        fallback: ParcelOutline(points: p.points),
+                        width: c.maxWidth,
+                        height: 120,
+                        radius: 0,
                       ),
                     ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  // ปุ่มเลือกชิดขวาบนสุด ระดับเดียวกับชื่อแปลง
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              p.name,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 5),
+                            if (p.sequenceNo != null)
+                              Text(
+                                'เลขแปลง ${p.sequenceNo}',
+                                style: const TextStyle(
+                                  color: Colors.black54,
+                                  fontSize: 17,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            if (p.farmerName != null)
+                              Text(
+                                'ชื่อชาวไร่ ${p.farmerName}',
+                                style: const TextStyle(
+                                  color: Colors.black54,
+                                  fontSize: 17,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            if (p.farmerCode != null)
+                              Text(
+                                'รหัสชาวไร่ ${p.farmerCode}',
+                                style: const TextStyle(
+                                  color: Colors.black54,
+                                  fontSize: 17,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            const SizedBox(height: 8),
+                            // พื้นที่เขียวหนาชิดซ้าย — ปุ่มเลือกอยู่นอก
+                            // column กึ่งกลางขวาของบล็อกทั้งหมด
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'พื้นที่ ${p.areaThai}',
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.green,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      _SelectButton(onPressed: onSelect),
+                    ],
                   ),
+                ),
               ],
             ),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              // ปุ่มเลือกชิดขวาบนสุด ระดับเดียวกับชื่อแปลง
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          p.name,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 5),
-                        if (p.sequenceNo != null)
-                          Text(
-                            'เลขแปลง ${p.sequenceNo}',
-                            style: const TextStyle(
-                              color: Colors.black54,
-                              fontSize: 17,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        if (p.farmerName != null)
-                          Text(
-                            'ชื่อชาวไร่ ${p.farmerName}',
-                            style: const TextStyle(
-                              color: Colors.black54,
-                              fontSize: 17,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        if (p.farmerCode != null)
-                          Text(
-                            'รหัสชาวไร่ ${p.farmerCode}',
-                            style: const TextStyle(
-                              color: Colors.black54,
-                              fontSize: 17,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        const SizedBox(height: 8),
-                        // พื้นที่เขียวหนาชิดซ้าย — ปุ่มเลือกอยู่นอก
-                        // column กึ่งกลางขวาของบล็อกทั้งหมด
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'พื้นที่ ${p.areaThai}',
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.green,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+          ),
+        ),
+        // ติ๊กถูกปักมุมขวาบนล้นออกนอกการ์ด — บอกว่าเลือกอยู่
+        if (selected)
+          Positioned(
+            top: -10,
+            right: -10,
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: AppColors.gold,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 2.5),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black38,
+                    blurRadius: 5,
+                    offset: Offset(0, 2),
                   ),
-                  const SizedBox(width: 4),
-                  _SelectButton(onPressed: onSelect),
                 ],
               ),
+              child: const Icon(
+                Icons.check,
+                size: 30,
+                color: Colors.white,
+              ),
             ),
-          ],
-        ),
-      ),
+          ),
+      ],
     );
   }
 }

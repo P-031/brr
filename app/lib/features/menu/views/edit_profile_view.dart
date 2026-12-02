@@ -218,10 +218,9 @@ class _EditProfileViewState extends State<EditProfileView> {
           const SizedBox(height: 32),
           SizedBox(
             height: 50,
-            child: FilledButton.icon(
+            child: FilledButton(
               onPressed: _save,
-              icon: const Icon(Iconsax.save_2),
-              label: const Text(
+              child: const Text(
                 'บันทึก',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),

@@ -216,7 +216,7 @@ class _ActivityHistoryViewState extends State<ActivityHistoryView> {
                 children: [
                   const Icon(
                     Iconsax.clipboard_text,
-                    size: 22,
+                    size: 28,
                     color: Colors.black54,
                   ),
                   const SizedBox(width: 8),
@@ -236,17 +236,17 @@ class _ActivityHistoryViewState extends State<ActivityHistoryView> {
                         const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
+                            horizontal: 10,
+                            vertical: 3,
                           ),
                           decoration: BoxDecoration(
                             color: Colors.grey.shade200,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
                             '${items.length}',
                             style: const TextStyle(
-                              fontSize: 14,
+                              fontSize: 18,
                               fontWeight: FontWeight.bold,
                               color: Colors.black54,
                             ),
@@ -255,65 +255,27 @@ class _ActivityHistoryViewState extends State<ActivityHistoryView> {
                       ],
                     ),
                   ),
-                  PopupMenuButton<bool>(
-                    tooltip: 'เรียงลำดับ',
-                    initialValue: _newestFirst,
-                    onSelected: (v) => setState(() => _newestFirst = v),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: true,
-                        height: 56,
-                        child: Text(
-                          'ใหม่สุดไปเก่าสุด',
-                          style: TextStyle(fontSize: 17),
-                        ),
+                  TextButton.icon(
+                    onPressed: () =>
+                        setState(() => _newestFirst = !_newestFirst),
+                    icon: const Icon(Iconsax.sort, size: 24),
+                    label: Text(
+                      _newestFirst ? 'ใหม่สุด' : 'เก่าสุด',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
                       ),
-                      PopupMenuItem(
-                        value: false,
-                        height: 56,
-                        child: Text(
-                          'เก่าสุดไปใหม่สุด',
-                          style: TextStyle(fontSize: 17),
-                        ),
-                      ),
-                    ],
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      child: const Icon(
-                        Iconsax.setting_4,
-                        size: 24,
-                        color: Colors.black87,
-                      ),
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.black87,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: _reload,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      child: const Icon(
-                        Icons.autorenew,
-                        size: 22,
-                        color: Colors.black87,
-                      ),
-                    ),
+                  IconButton(
+                    iconSize: 40,
+                    padding: const EdgeInsets.all(12),
+                    icon: const Icon(Icons.autorenew),
+                    tooltip: 'รีเฟรช',
+                    onPressed: _reload,
                   ),
                 ],
               ),

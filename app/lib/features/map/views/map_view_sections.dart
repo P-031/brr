@@ -62,7 +62,9 @@ extension _MapViewSections on _MapBodyState {
 
   Widget _searchBar(MapViewModel vm) => Positioned(
     top: MediaQuery.of(context).padding.top + 12,
-    left: 84,
+    // 16 (margin) + 64 (ปุ่มกลับ MapButton) + 10 (ช่องห่าง) —
+    // ให้ห่างเท่ากับ SizedBox(10) ก่อนปุ่มฟิลเตอร์ด้านขวา
+    left: 90,
     right: 16,
     child: _guardTap(
       Row(
@@ -383,17 +385,6 @@ extension _MapViewSections on _MapBodyState {
                               vm.recordSearch(p.name);
                               FocusScope.of(context).unfocus();
                               _fitPoints(vm, p.points);
-                              // เลือกแปลงเดียวเป๊ะ → เด้ง info sheet
-                              // เลย (flow เดียวกับกดพิกัด) — delay
-                              // พ้นหน้าต่าง _uiTapRecent
-                              if (widget.parcelBrowser) {
-                                Future.delayed(
-                                  const Duration(milliseconds: 450),
-                                  () {
-                                    if (mounted) _showParcelInfo(p, vm);
-                                  },
-                                );
-                              }
                             },
                             child: Padding(
                               padding: const EdgeInsets.symmetric(

@@ -59,7 +59,7 @@ class ParcelDetailView extends StatelessWidget {
         actions: [
           IconButton(
             onPressed: () => _openMenu(context),
-            icon: const Icon(Icons.more_vert, size: 28),
+            icon: const Icon(Icons.more_vert, size: 36),
           ),
         ],
       ),
@@ -420,7 +420,7 @@ class ParcelDetailView extends StatelessWidget {
             style: const TextStyle(
               fontSize: 17,
               fontWeight: FontWeight.bold,
-              color: AppColors.green,
+              color: Colors.black87,
             ),
           ),
           const SizedBox(height: 8),

@@ -206,10 +206,10 @@ class _EditRouteSeqViewState extends State<EditRouteSeqView> {
                 ),
               ),
               const SizedBox(height: 18),
-              FilledButton.icon(
+              FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: AppColors.green),
                 onPressed: _saving ? null : _save,
-                icon: _saving
+                child: _saving
                     ? const SizedBox(
                         width: 18,
                         height: 18,
@@ -218,11 +218,13 @@ class _EditRouteSeqViewState extends State<EditRouteSeqView> {
                           color: Colors.white,
                         ),
                       )
-                    : const Icon(Iconsax.save_2, size: 20),
-                label: const Text(
-                  'บันทึกข้อมูล',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
+                    : const Text(
+                        'บันทึกข้อมูล',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
               ),
             ],
           );
@@ -382,7 +384,10 @@ abstract class _RequestViewBaseState<T extends _RequestViewBase>
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.gold),
+          border: Border.all(
+            color: current == null ? AppColors.gold : AppColors.green,
+            width: current == null ? 1 : 2,
+          ),
         ),
         child: Row(
           children: [
@@ -392,7 +397,10 @@ abstract class _RequestViewBaseState<T extends _RequestViewBase>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: current == null ? 16 : 17.5,
+                  fontWeight: current == null
+                      ? FontWeight.w400
+                      : FontWeight.w600,
                   color: current == null ? Colors.black45 : Colors.black87,
                 ),
               ),
@@ -474,6 +482,7 @@ class _StatusRequestViewState extends _RequestViewBaseState<StatusRequestView> {
           children: [
             dropdown(
               opts,
+              hint: 'เลือกสถานะแปลง',
               onChanged: (v) => setState(() {
                 _selected = v;
                 _reason = null;
@@ -517,11 +526,10 @@ class _StatusRequestViewState extends _RequestViewBaseState<StatusRequestView> {
       },
     ),
     const SizedBox(height: 16),
-    FilledButton.icon(
+    FilledButton(
       style: FilledButton.styleFrom(backgroundColor: AppColors.green),
       onPressed: _sending ? null : _submit,
-      icon: const Icon(Iconsax.send_2, size: 20),
-      label: const Text(
+      child: const Text(
         'ส่งคำขอ',
         style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
       ),
@@ -647,7 +655,7 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
       children: [
         Text(
           title,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 10),
         ...children,
@@ -659,7 +667,7 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
     padding: const EdgeInsets.only(bottom: 6),
     child: Text(
       text,
-      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
     ),
   );
 
@@ -760,7 +768,7 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
               children: [
                 const Icon(
                   Iconsax.document_text,
-                  size: 20,
+                  size: 26,
                   color: Colors.black54,
                 ),
                 const SizedBox(width: 8),
@@ -768,7 +776,7 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
                   child: Text(
                     'ข้อมูลแปลงปัจจุบัน',
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 18,
                       fontWeight: FontWeight.bold,
                       color: Colors.black87,
                     ),
@@ -788,7 +796,7 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
                     child: Text(
                       'ปีการผลิต ${ctx.metaStr('productionYear')}',
                       style: const TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 14,
                         color: Colors.black87,
                       ),
                     ),
@@ -815,7 +823,7 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
         alignment: Alignment.centerLeft,
         child: Text(
           'เลือกประเภทการร้องขอแก้ไขแปลง',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
       const SizedBox(height: 8),
@@ -832,6 +840,7 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
                 display: [
                   for (var i = 0; i < opts.length; i++) '${i + 1}. ${opts[i]}',
                 ],
+                hint: 'เลือกประเภทการร้องขอแก้ไขแปลง',
                 onChanged: (v) => setState(() {
                   _selected = v;
                   _resetSub();
@@ -969,11 +978,10 @@ class _EditRequestViewState extends _RequestViewBaseState<EditRequestView> {
           ),
         ),
       const SizedBox(height: 16),
-      FilledButton.icon(
+      FilledButton(
         style: FilledButton.styleFrom(backgroundColor: AppColors.green),
         onPressed: _sending ? null : _submit,
-        icon: const Icon(Iconsax.send_2, size: 20),
-        label: const Text(
+        child: const Text(
           'ส่งคำขออัปเดตแปลง',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
@@ -1060,35 +1068,36 @@ class _GroupRequestViewState extends _RequestViewBaseState<GroupRequestView> {
           children: [
             const Text(
               'กลุ่มสร้างอ้อย (กลุ่มบำรุง)',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             dropdown(
               maintain,
               value: _maintain,
               onChanged: (v) => setState(() => _maintain = v),
+              hint: 'เลือกกลุ่มบำรุง',
             ),
             const SizedBox(height: 14),
             const Text(
               'กลุ่มตัด',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             dropdown(
               harvest,
               value: _harvest,
               onChanged: (v) => setState(() => _harvest = v),
+              hint: 'เลือกกลุ่มตัด',
             ),
           ],
         );
       },
     ),
     const SizedBox(height: 16),
-    FilledButton.icon(
+    FilledButton(
       style: FilledButton.styleFrom(backgroundColor: AppColors.green),
       onPressed: _sending ? null : _submitGroup,
-      icon: const Icon(Iconsax.send_2, size: 20),
-      label: const Text(
+      child: const Text(
         'ส่งคำขอ',
         style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
       ),

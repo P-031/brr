@@ -309,12 +309,21 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      'แปลง: ${p.landNo}'
-                      '${p.plotCode != null ? ' #${p.plotCode}' : ''}',
-                      style: const TextStyle(
-                        fontSize: 15.5,
-                        color: Colors.black54,
+                    Text.rich(
+                      TextSpan(
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87,
+                        ),
+                        children: [
+                          const TextSpan(text: 'แปลง: '),
+                          TextSpan(
+                            text: '${p.landNo}'
+                                '${p.plotCode != null ? ' #${p.plotCode}' : ''}',
+                            style: const TextStyle(color: AppColors.green),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -486,7 +495,7 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
               const SizedBox(width: 12),
               Expanded(
                 flex: 3,
-                child: FilledButton.icon(
+                child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.green,
                     padding: const EdgeInsets.symmetric(vertical: 14),
@@ -495,8 +504,7 @@ class _CutStatusSheetState extends State<_CutStatusSheet> {
                     ),
                   ),
                   onPressed: _saving ? null : _save,
-                  icon: const Icon(Iconsax.save_2, size: 22),
-                  label: Text(
+                  child: Text(
                     _saving ? 'กำลังบันทึก…' : 'บันทึก',
                     style: const TextStyle(
                       fontSize: 17.5,

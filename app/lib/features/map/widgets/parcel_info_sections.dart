@@ -89,6 +89,7 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
     showDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 72),
         title: const Row(
           children: [
             Icon(Iconsax.home_2, color: AppColors.gold, size: 26),
@@ -101,41 +102,42 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
         ),
         content: rows.isEmpty
             ? const Text('ยังไม่มีข้อมูลที่อยู่')
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final (label, value) in rows)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: Text.rich(
-                        TextSpan(
-                          text: '$label : ',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black87,
-                          ),
-                          children: [
-                            TextSpan(
-                              text: value,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.normal,
-                              ),
+            : SizedBox(
+                // บังคับกว้างสุด — dialog shrink-wrap ตามเนื้อหา
+                // ปล่อยว่างไว้จะแคบตามแถวข้อความ
+                width: double.maxFinite,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (label, value) in rows)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Text.rich(
+                          TextSpan(
+                            text: '$label : ',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              color: Colors.black87,
                             ),
-                          ],
+                            children: [
+                              TextSpan(
+                                text: value,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
         actions: [
           FilledButton(
             style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 24,
-                vertical: 12,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
             ),
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('ปิด', style: TextStyle(fontSize: 18)),
@@ -149,8 +151,7 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
   /// meta.phone… — schema ยังไม่มีฟิลด์นี้ แสดงข้อความแทนจนกว่า
   /// backend จะมี)
   Future<void> _call() async {
-    final phone =
-        _farmer?.phone ?? _meta.phone;
+    final phone = _farmer?.phone ?? _meta.phone;
     if (phone == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('ไม่มีเบอร์โทรที่บันทึกไว้')),
@@ -215,11 +216,11 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 68,
-            height: 68,
+            width: 80,
+            height: 80,
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(20),
               border: Border.all(color: Colors.grey.shade200),
               boxShadow: const [
                 BoxShadow(
@@ -229,7 +230,7 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
                 ),
               ],
             ),
-            child: Icon(icon, color: color, size: 34),
+            child: Icon(icon, color: color, size: 48),
           ),
           const SizedBox(height: 8),
           Text(
@@ -367,11 +368,7 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
       _riskPoint = widget.vm.riskPoint();
     });
     if (saved != null) {
-      showResultDialog(
-        context,
-        success: true,
-        title: 'บันทึกจุดเสี่ยงภัยแล้ว',
-      );
+      showResultDialog(context, success: true, title: 'บันทึกจุดเสี่ยงภัยแล้ว');
     }
   }
 
@@ -380,11 +377,7 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
     final saved = await showCutStatusSheet(context, vm: widget.vm);
     if (!mounted) return;
     if (saved == true) {
-      showResultDialog(
-        context,
-        success: true,
-        title: 'บันทึกสถานะแปลงตัดแล้ว',
-      );
+      showResultDialog(context, success: true, title: 'บันทึกสถานะแปลงตัดแล้ว');
     }
   }
 

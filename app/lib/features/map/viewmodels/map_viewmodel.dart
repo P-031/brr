@@ -131,15 +131,7 @@ class MapViewModel extends ChangeNotifier {
   /// ค้นหาใน ชื่อแปลง/#เลขแปลง/เจ้าของ/รหัส-ชื่อชาวไร่/รูท
   /// (ครอบชุดเดียวกับ `search` ของ backend) — looseContains
   /// ทนช่องว่าง+หลายคำ ตัวเดียวกับช่องค้นอื่นทั้งแอป
-  bool _matchesSearch(Parcel p) {
-    final farmer = p.meta?['farmer'];
-    return looseContains(
-      '${p.name} ${p.owner ?? ''} ${p.meta?.farmerName ?? ''} '
-      '${p.meta?.farmerId ?? ''} ${p.meta?.rootNo ?? ''} '
-      '${farmer is Map ? '${farmer['username'] ?? ''} ${farmer['displayName'] ?? ''}' : ''}',
-      _searchQuery,
-    );
-  }
+  bool _matchesSearch(Parcel p) => looseContains(p.searchable, _searchQuery);
 
   /// ปีการผลิตที่มีในแปลงทั้งหมด — เรียงปีล่าสุดก่อน
   List<String> get years {
@@ -151,18 +143,30 @@ class MapViewModel extends ChangeNotifier {
     return ys;
   }
 
-  /// แปลงที่วาดบนแผนที่ตาม filter — draft แสดงเสมอจนกว่าจะถูกลบ
-  /// หรือยืนยันขึ้น server (confirmed ซ่อน — แปลงจริงจาก backend
-  /// มาวาดแทน ไม่งั้นซ้อนทับกัน)
-  List<Parcel> get visibleParcels => [
+  /// ชั้นที่ 1 — แปลงที่ผ่าน yearAllowlist + ฟิลเตอร์ (draft ผ่านเสมอ
+  /// จนกว่าจะถูกลบหรือยืนยันขึ้น server; fresh ข้ามทุกเงื่อนไข) —
+  /// cache แยกชั้น: พิมพ์ค้น/เลื่อนจอไม่ต้องเช็ก filter หมื่นแปลงซ้ำ
+  List<Parcel>? _baseCache;
+  List<Parcel> get _baseParcels => _baseCache ??= [
     for (final p in _parcels)
       if (p.isDraft
           ? p.status != 'confirmed'
           : _freshIds.contains(p.id) ||
                 ((yearAllowlist == null ||
                         yearAllowlist!.contains(p.productionYear)) &&
-                    _matchesFilters(p) &&
-                    (_searchQuery.isEmpty || _matchesSearch(p))))
+                    _matchesFilters(p)))
+        p,
+  ];
+
+  /// ชั้นที่ 2 — base + คำค้นหา; cache แยกจากชั้น viewport
+  /// (เลื่อนกล้องไม่ต้อง looseContains ใหม่ทุกกรอบ)
+  List<Parcel>? _searchCache;
+  List<Parcel> get visibleParcels => _searchCache ??= [
+    for (final p in _baseParcels)
+      if (p.isDraft ||
+          _freshIds.contains(p.id) ||
+          _searchQuery.isEmpty ||
+          _matchesSearch(p))
         p,
   ];
 
@@ -247,7 +251,7 @@ class MapViewModel extends ChangeNotifier {
     _filterMaintainGroups
       ..clear()
       ..addAll(maintainGroups);
-    _invalidateRender();
+    _invalidateFilter();
     _safeNotify();
   }
 
@@ -269,7 +273,20 @@ class MapViewModel extends ChangeNotifier {
   /// platform channel ทุก camera idle (ต้นตอ ANR บนเครื่องอ่อน)
   List<Parcel>? _lastComputed;
 
+  /// 3 ระดับ invalidation — กรอบจอขยับล้างแค่ชั้นนอกสุด (ไม่เช็ก
+  /// filter/search หมื่นแปลงใหม่ทุก camera idle); คำค้นเปลี่ยนล้าง
+  /// 2 ชั้น; ข้อมูล/ฟิลเตอร์เปลี่ยนล้างทั้งสาม
   void _invalidateRender() => _renderCache = null;
+
+  void _invalidateSearch() {
+    _searchCache = null;
+    _invalidateRender();
+  }
+
+  void _invalidateFilter() {
+    _baseCache = null;
+    _invalidateSearch();
+  }
 
   List<Parcel> get renderableParcels => _renderCache ??= _computeRenderable();
 
@@ -337,7 +354,7 @@ class MapViewModel extends ChangeNotifier {
     } else {
       _remoteSearching = false;
     }
-    _invalidateRender();
+    _invalidateSearch();
     _safeNotify();
   }
 
@@ -385,7 +402,7 @@ class MapViewModel extends ChangeNotifier {
     }
     _fresh[p.id] = p;
     _freshIds.add(p.id);
-    _invalidateRender();
+    _invalidateFilter();
     _safeNotify();
   }
 
@@ -486,7 +503,7 @@ class MapViewModel extends ChangeNotifier {
         _fresh[p.id] = p;
         _freshIds.add(p.id);
       }
-      _invalidateRender();
+      _invalidateFilter();
       _safeNotify();
       return found;
     } catch (_) {
@@ -606,7 +623,7 @@ class MapViewModel extends ChangeNotifier {
         for (final p in _fresh.values)
           if (!page.items.any((s) => s.id == p.id)) p,
       ];
-      _invalidateRender();
+      _invalidateFilter();
       // server ส่งแปลง fresh กลับมาแล้ว → ถือตัว server เป็น authoritative
       for (final p in page.items) {
         _fresh.remove(p.id);
@@ -652,6 +669,17 @@ class MapViewModel extends ChangeNotifier {
   bool get autoPaused => _autoPaused;
   LatLng? get lastFix => _lastFix;
 
+  /// notifier แยกเฉพาะค่าที่เปลี่ยนตาม GPS fix (~1/วิ): ตำแหน่งสด
+  /// (_lastFix/_gpsAccuracy) + จุดเดินวัดใหม่ (_draft) — view ที่
+  /// วาดจุดตัวเอง/วงกลม/หมุด draft/แผงพิกัดฟังตัวนี้ผ่าน
+  /// Listenable.merge([vm, vm.positionListenable]) — chrome ที่
+  /// เหลือไม่ rebuild ตามทุก fix
+  final ChangeNotifier positionListenable = ChangeNotifier();
+
+  void _posNotify() {
+    if (!_disposed) positionListenable.notifyListeners();
+  }
+
   bool _disposed = false;
 
   /// fetch ที่ค้างอยู่อาจกลับมาหลังหน้าปิดไปแล้ว — notify บน VM
@@ -665,6 +693,7 @@ class MapViewModel extends ChangeNotifier {
     _disposed = true;
     _posSub?.cancel();
     _remoteSearchTimer?.cancel();
+    positionListenable.dispose();
     super.dispose();
   }
 
@@ -699,7 +728,7 @@ class MapViewModel extends ChangeNotifier {
     _filterMaintainGroups.clear();
     _loading = false;
     _error = null;
-    _invalidateRender();
+    _invalidateFilter();
     _safeNotify();
   }
 
@@ -721,14 +750,14 @@ class MapViewModel extends ChangeNotifier {
     try {
       final page = await _service.fetchParcels();
       _parcels = page.items;
-      _invalidateRender();
+      _invalidateFilter();
       if (!page.truncated) _coverage = _parseBox(ParcelService.fullBox);
     } catch (e) {
       _error = '$e'.replaceFirst('Exception: ', '');
       // server ดึงไม่ได้ก็ยังโชว์ร่างในเครื่อง — ร่างต้องอยู่บน
       // แผนที่ตลอดจนกว่าจะลบหรือยืนยันขึ้น server
       _parcels = await _service.fetchDrafts();
-      _invalidateRender();
+      _invalidateFilter();
     }
     _loading = false;
     _safeNotify();
@@ -825,9 +854,10 @@ class MapViewModel extends ChangeNotifier {
   }
 
   /// Stops tracking; the drawn boundary stays for review/saving.
+  /// ไม่ตัด _posSub — ยังอยู่โหมดวาด (_drawing=true) แผง GPS +
+  /// หมุดตำแหน่งต้องสดต่อตอน review/แก้ draft; stream ปิดตอน
+  /// cancelDrawing/finishDrawing ที่ออกจากโหมดจริงๆ อยู่แล้ว
   void stopWalk() {
-    _posSub?.cancel();
-    _posSub = null;
     _walking = false;
     _walkPaused = false;
     _autoPaused = false;
@@ -838,14 +868,19 @@ class MapViewModel extends ChangeNotifier {
   void _onPosition(Position p) {
     _gpsAccuracy = p.accuracy;
     _lastFix = LatLng(p.latitude, p.longitude);
-    // โหมดแตะวาด — อัปเดตพิกัด/คลาดเคลื่อนให้แผง GPS อย่างเดียว
+    // ทุกเส้นทางในฟังก์ชันนี้เปลี่ยนแค่ค่าระดับ position (fix สด/
+    // คลาดเคลื่อน/จุดเดินวัด/สถานะ auto-pause) — ผู้อ่านอยู่ใน
+    // GoogleMap subtree + bottom bar ซึ่งฟัง positionListenable
+    // อยู่แล้ว → ยิง notifier ย่อยอย่างเดียว ไม่ rebuild ทั้งจอ
+    // (auto-pause แจ้งหลักด้วยเผื่อ listener นอกแผนที่ในอนาคต —
+    // เกิดครั้งเดียวต่อช่วงสัญญาณแย่ ไม่ใช่ต่อ fix)
     if (!_walking) {
-      _safeNotify();
+      _posNotify();
       return;
     }
     // อัพเดท badge แม้ตอนพัก — ผู้วัดเห็นสัญญาณฟื้นตัวก่อนกดเดินต่อ
     if (_walkPaused) {
-      _safeNotify();
+      _posNotify();
       return;
     }
     // สัญญาณแย่เกิน — badge เปลี่ยนสีแต่ไม่ลงจุด
@@ -856,22 +891,25 @@ class MapViewModel extends ChangeNotifier {
       if (_badFixStreak >= 5) {
         _walkPaused = true;
         _autoPaused = true;
+        _safeNotify();
+        return;
       }
-      _safeNotify();
+      _posNotify();
       return;
     }
     _badFixStreak = 0;
-    // ลงจุดเฉพาะ fix ที่แม่นพอ (≤6ม.) — แย่กว่านั้น
-    // เดินผ่านไปแต่ไม่ปัก เพื่อขอบแม่นสุด
+    // ลงจุดอัตโนมัติเฉพาะ fix ที่แม่นพอ (≤6ม.) — แย่กว่านั้น
+    // เดินผ่านไปแต่ไม่ปัก เพื่อขอบแม่นสุด; ปุ่ม "เพิ่มพิกัด"
+    // (pinWalkPoint) ยังปักมุมเองได้ขนานกัน — hybrid
     if (p.accuracy > 6) {
-      _safeNotify();
+      _posNotify();
       return;
     }
     if (_draft.isNotEmpty) {
       const dist = Distance();
       final d = dist.as(LengthUnit.Meter, _draft.last, _lastFix!);
       if (d < 2.5) {
-        _safeNotify();
+        _posNotify();
         return;
       }
       // เกณฑ์เดียวกับ backend: (ระยะห่าง - ความคลาดเคลื่อน)/เวลา > 3 ม./วิ
@@ -886,13 +924,13 @@ class MapViewModel extends ChangeNotifier {
           double.infinity,
         );
         if (seconds > 0 && walked / seconds > 3) {
-          _safeNotify();
+          _posNotify();
           return;
         }
       }
     }
     _addWalkPoint(_lastFix!, p.accuracy);
-    _safeNotify();
+    _posNotify();
   }
 
   void addDraftPoint(LatLng p) {
@@ -919,6 +957,8 @@ class MapViewModel extends ChangeNotifier {
     if (_draft.isNotEmpty) {
       const dist = Distance();
       final d = dist.as(LengthUnit.Meter, _draft.last, fix);
+      // อนุญาตปักจุดเดิมซ้ำ — ผู้ใช้กดเองตั้งใจ (เช่น mark จุด
+      // เริ่ม/จบ ที่พิกัดเดียวกัน) ไม่กันระยะสั้น
       // เกณฑ์เดียวกับ backend — จุดนี้ไกลเกินกว่าจะเดินถึงจากจุดก่อน
       // (3 ม./วิ) แปลว่าพิกัดกระโดด ไม่ใช่ตำแหน่งจริง
       if (_corners.isNotEmpty) {
@@ -1094,7 +1134,7 @@ class MapViewModel extends ChangeNotifier {
         survey: _surveyPayload(),
       );
       _parcels = [..._parcels, p];
-      _invalidateRender();
+      _invalidateFilter();
       // จำ id ไว้ bypass year filter — แปลงที่เพิ่งวาดต้องไม่หาย
       // ทั้งที่ปีการผลิตไม่อยู่ในชุดที่ดาวน์โหลดไว้
       if (!p.isDraft) {

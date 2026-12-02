@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-
 import 'package:brr/features/auth/models/user_profile.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
 import 'package:brr/features/map/data/satellite_thumb_service.dart';

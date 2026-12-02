@@ -455,14 +455,6 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
       _lastParcels = vm.parcels;
       _pumpWebFrames();
     }
-    // Follow the walker — pan the camera onto each new GPS fix.
-    final fix = vm.lastFix;
-    if (!_formOpen && vm.walking && fix != null && fix != _followedFix) {
-      _followedFix = fix;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _animate(CameraUpdate.newLatLng(_ll(fix)));
-      });
-    }
     // Edge-to-edge map: transparent status bar, light icons for the
     // satellite imagery behind it.
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -490,7 +482,34 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                     // emulator/เครื่องบางรุ่น render ดำค้าง
                     // บน web ใช้ google_maps_flutter_web (JS SDK key ใน
                     // web/index.html) — gesture/tilt บางอย่างไม่รองรับ
-                    GoogleMap(
+                    // merge positionListenable — ตำแหน่งสด/จุดเดินวัด
+                    // เปลี่ยนทุก fix (~1/วิ) rebuild เฉพาะ subtree นี้
+                    // ไม่ลาก chrome รอบนอกตาม
+                    ListenableBuilder(
+                      listenable: Listenable.merge([
+                        vm,
+                        vm.positionListenable,
+                      ]),
+                      builder: (context, _) {
+                        // Follow the walker — pan the camera onto
+                        // each new GPS fix (ทำใน builder นี้เพราะ
+                        // fix เปลี่ยนผ่าน positionListenable ไม่
+                        // ผ่าน notify หลักแล้ว)
+                        final fix = vm.lastFix;
+                        if (!_formOpen &&
+                            vm.walking &&
+                            fix != null &&
+                            fix != _followedFix) {
+                          _followedFix = fix;
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            _animate(CameraUpdate.newLatLng(_ll(fix)));
+                          });
+                        }
+                        // draft โตทีละจุดตาม fix ระหว่างเดินวัด —
+                        // ensure ไอคอนหมุดใน builder นี้ด้วย (outer
+                        // build ไม่ rebuild ตาม fix แล้ว)
+                        _ensurePinIcons(vm.draft.length);
+                        return GoogleMap(
                       // ตำแหน่งจริงเฉพาะ mount แรกที่ locate() เสร็จ
                       // แล้ว — remount หลังปิดฟอร์มใช้ _camera เดิม
                       // เพื่อไม่กระโดดกลับจุดผู้ใช้ทิ้งตำแหน่งที่เลื่อนไว้
@@ -606,12 +625,17 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                           ),
                       },
                       markers: {
-                        // Red pin marks the user's position — updated
-                        // by the GPS button or live fixes while walking.
+                        // Red pin marks the user's live position —
+                        // follows every GPS fix (เดินวัดก็แสดง —
+                        // หมุด draft วางเฉพาะตอนกด "เพิ่มพิกัด" เลย
+                        // ไม่ทับกันนาน)
                         if (vm.userPos != null)
                           Marker(
                             markerId: const MarkerId('me'),
                             position: _ll(vm.userPos!),
+                            // ลอยเหนือหมุด draft (zIndex 2) — ตำแหน่ง
+                            // สดสำคัญกว่า ห้ามถูกหมุดปักบัง
+                            zIndexInt: 3,
                             icon: BitmapDescriptor.defaultMarkerWithHue(
                               BitmapDescriptor.hueRed,
                             ),
@@ -637,6 +661,8 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                                   BitmapDescriptor.hueRose,
                                 ),
                           ),
+                      },
+                          );
                       },
                     ),
                     // พื้นทึบคลุมแผนที่ตอนฟอร์ม/sheet ทับอยู่ — กันแตะ
@@ -700,24 +726,32 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                         left: 0,
                         right: 0,
                         bottom: 0,
-                        child:
-                            NotificationListener<SizeChangedLayoutNotification>(
-                              onNotification: (_) {
-                                _syncBarHeight();
-                                return false;
-                              },
-                              child: SizeChangedLayoutNotifier(
-                                child: _guardTap(
-                                  MapBottomBar(
-                                    key: _barKey,
-                                    vm: vm,
-                                    movingIndex: _movingIndex,
-                                    onFormOpen: (v) =>
-                                        setState(() => _formOpen = v),
+                        // แผง GPS/จุดเดินวัดอัปเดตทุก fix — merge
+                        // positionListenable เหมือนฝั่งแผนที่
+                        child: ListenableBuilder(
+                          listenable: Listenable.merge([
+                            vm,
+                            vm.positionListenable,
+                          ]),
+                          builder: (context, _) =>
+                              NotificationListener<SizeChangedLayoutNotification>(
+                                onNotification: (_) {
+                                  _syncBarHeight();
+                                  return false;
+                                },
+                                child: SizeChangedLayoutNotifier(
+                                  child: _guardTap(
+                                    MapBottomBar(
+                                      key: _barKey,
+                                      vm: vm,
+                                      movingIndex: _movingIndex,
+                                      onFormOpen: (v) =>
+                                          setState(() => _formOpen = v),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
+                        ),
                       ),
                   ],
                 ),

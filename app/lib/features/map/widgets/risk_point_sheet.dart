@@ -301,19 +301,23 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      'แปลง ${p.landNo}'
-                      '${p.plotCode != null ? ' #${p.plotCode}' : ''}',
-                      style: const TextStyle(
-                        fontSize: 16.5,
-                        color: Colors.black54,
-                      ),
-                    ),
-                    Text(
-                      '(${p.areaThai})',
-                      style: const TextStyle(
-                        fontSize: 16.5,
-                        color: Colors.black54,
+                    Text.rich(
+                      TextSpan(
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87,
+                          height: 1.35,
+                        ),
+                        children: [
+                          const TextSpan(text: 'แปลง '),
+                          TextSpan(
+                            text: '${p.landNo}'
+                                '${p.plotCode != null ? ' #${p.plotCode}' : ''}',
+                            style: const TextStyle(color: AppColors.green),
+                          ),
+                          TextSpan(text: '\nพื้นที่: ${p.areaThai}'),
+                        ],
                       ),
                     ),
                   ],

@@ -140,8 +140,8 @@ class _OptionPopupDialogState extends State<_OptionPopupDialog> {
                                 },
                                 behavior: HitTestBehavior.opaque,
                                 child: const Icon(
-                                  Iconsax.close_circle,
-                                  size: 28,
+                                  Icons.close,
+                                  size: 30,
                                   color: Colors.black54,
                                 ),
                               ),
@@ -192,7 +192,7 @@ class _OptionPopupDialogState extends State<_OptionPopupDialog> {
                               color: selected
                                   ? AppColors.green
                                   : Colors.black12,
-                              width: selected ? 1.5 : 1,
+                              width: selected ? 2.5 : 1,
                             ),
                           ),
                           child: Row(
@@ -201,7 +201,7 @@ class _OptionPopupDialogState extends State<_OptionPopupDialog> {
                                 child: Text(
                                   labels[i],
                                   style: TextStyle(
-                                    fontSize: 19,
+                                    fontSize: selected ? 23 : 19,
                                     fontWeight: selected
                                         ? FontWeight.w700
                                         : FontWeight.w400,
@@ -215,7 +215,7 @@ class _OptionPopupDialogState extends State<_OptionPopupDialog> {
                                 const Icon(
                                   Iconsax.tick_circle,
                                   color: AppColors.green,
-                                  size: 24,
+                                  size: 28,
                                 ),
                             ],
                           ),

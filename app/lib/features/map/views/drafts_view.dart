@@ -429,7 +429,7 @@ class DraftsView extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    iconSize: 32,
+                    iconSize: 40,
                     padding: const EdgeInsets.all(12),
                     icon: const Icon(Icons.autorenew),
                     tooltip: 'รีเฟรช',

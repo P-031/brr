@@ -353,17 +353,17 @@ class _MenuTile extends StatelessWidget {
         child: Column(
           children: [
             Container(
-              width: 80,
-              height: 80,
+              width: 92,
+              height: 92,
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(24),
                 border: Border.all(
                   color: color.withValues(alpha: 0.45),
                   width: 1.5,
                 ),
               ),
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               child: Image.asset(image, fit: BoxFit.contain),
             ),
             const SizedBox(height: 8),

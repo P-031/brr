@@ -24,10 +24,22 @@ class ActivityDraftsView extends StatefulWidget {
 
 class _ActivityDraftsViewState extends State<ActivityDraftsView> {
   late Future<List<ActivityDraft>> _items = widget.vm.activityDrafts();
+  bool _newestFirst = true;
 
   void _reload() => setState(() {
     _items = widget.vm.activityDrafts();
   });
+
+  /// เรียงตาม createdAt — รายการไม่มีเวลาไว้ท้ายเสมอ
+  List<ActivityDraft> _sorted(List<ActivityDraft> items) {
+    final sorted = [...items];
+    sorted.sort((a, b) {
+      final ta = DateTime.tryParse('${a.createdAt}') ?? DateTime(0);
+      final tb = DateTime.tryParse('${b.createdAt}') ?? DateTime(0);
+      return _newestFirst ? tb.compareTo(ta) : ta.compareTo(tb);
+    });
+    return sorted;
+  }
 
   static String _fmtThai(String? iso) {
     final d = DateTime.tryParse('$iso');
@@ -344,16 +356,7 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFFF4F4F4),
-    appBar: brrAppBar(
-      'นำส่งกิจกรรมที่บันทึกไว้ในเครื่อง',
-      actions: [
-        IconButton(
-          tooltip: 'รีเฟรช',
-          icon: const Icon(Icons.autorenew, size: 26),
-          onPressed: _reload,
-        ),
-      ],
-    ),
+    appBar: brrAppBar('นำส่งกิจกรรมที่บันทึกไว้ในเครื่อง'),
     body: FutureBuilder<List<ActivityDraft>>(
       future: _items,
       builder: (context, snap) {
@@ -364,18 +367,18 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
         // แบ่งตามสถานะการส่ง — รายการเก่าไม่มี field นับเป็น
         // "รอส่งขึ้นระบบ"; 'queued'  = เน็ตหลุดตอนส่ง รอ flush
         // อัตโนมัติเมื่อ connectivity กลับ (flushQueuedActivities)
-        final pending = [
+        final pending = _sorted([
           for (final a in items)
             if (a.isPending || a.isQueued) a,
-        ];
-        final failed = [
+        ]);
+        final failed = _sorted([
           for (final a in items)
             if (a.isFailed) a,
-        ];
-        final sent = [
+        ]);
+        final sent = _sorted([
           for (final a in items)
             if (a.isSent) a,
-        ];
+        ]);
         return DefaultTabController(
           length: 3,
           child: Column(
@@ -397,6 +400,38 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
                     Tab(text: 'รอส่งขึ้นระบบ (${pending.length})'),
                     Tab(text: 'ส่งไม่สำเร็จ (${failed.length})'),
                     Tab(text: 'ส่งสำเร็จแล้ว (${sent.length})'),
+                  ],
+                ),
+              ),
+              // แถบเครื่องมือเหนือ list — เรียงใหม่/เก่า + รีเฟรช
+              // (ชุดเดียวกับหน้าแก้ไขค้าง/อนุมัติคำขอ)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 6, 0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () =>
+                          setState(() => _newestFirst = !_newestFirst),
+                      icon: const Icon(Iconsax.sort, size: 24),
+                      label: Text(
+                        _newestFirst ? 'ใหม่สุด' : 'เก่าสุด',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.black87,
+                      ),
+                    ),
+                    IconButton(
+                      iconSize: 40,
+                      padding: const EdgeInsets.all(12),
+                      icon: const Icon(Icons.autorenew),
+                      tooltip: 'รีเฟรช',
+                      onPressed: _reload,
+                    ),
                   ],
                 ),
               ),

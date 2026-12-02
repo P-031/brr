@@ -32,7 +32,7 @@ class ParcelOutline extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: points.length >= 3
-          ? CustomPaint(painter: _RingPainter(points))
+          ? RepaintBoundary(child: CustomPaint(painter: _RingPainter(points)))
           : const Center(
               child: Icon(Iconsax.map_1, color: Colors.white54, size: 28),
             ),
