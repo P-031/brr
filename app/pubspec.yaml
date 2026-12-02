@@ -43,6 +43,8 @@ dependencies:
   iconsax: ^0.0.8
   geolocator: ^14.0.1
   google_maps_flutter: ^2.19.0
+  google_maps_flutter_android: ^2.21.0
+  google_maps_flutter_platform_interface: ^2.18.0
   maps_toolkit: ^3.1.0
   shared_preferences: ^2.5.6
   path_provider: ^2.1.6

@@ -16,6 +16,7 @@ import 'package:brr/core/widgets/skeleton.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/models/parcel_meta.dart';
 import 'package:brr/features/map/models/sat_thumb.dart';
+import 'package:brr/features/map/widgets/map_mount.dart';
 import 'package:brr/features/map/widgets/map_widgets.dart';
 import 'package:brr/features/map/widgets/parcel_outline.dart';
 import 'package:brr/features/map/widgets/satellite_thumb.dart';
@@ -62,6 +63,11 @@ class _BodyState extends State<_Body> with RouteAware {
   bool _locating = false;
   bool _downloading = false;
 
+  /// แผนที่ย่อสร้างหลัง transition จบ — สร้างระหว่างหน้าเลื่อน
+  /// ทำให้กดเข้าหน้านี้แล้วเฟรมค้าง
+  bool _mapReady = false;
+  VoidCallback? _cancelMapMount;
+
   CameraPosition _miniCam = const CameraPosition(
     target: LatLng(15.2, 103.1),
     zoom: 10,
@@ -88,6 +94,9 @@ class _BodyState extends State<_Body> with RouteAware {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     if (route != null) appRouteObserver.subscribe(this, route);
+    _cancelMapMount ??= mountMapAfterTransition(context, () {
+      if (mounted) setState(() => _mapReady = true);
+    });
   }
 
   @override
@@ -105,6 +114,7 @@ class _BodyState extends State<_Body> with RouteAware {
   @override
   void dispose() {
     appRouteObserver.unsubscribe(this);
+    _cancelMapMount?.call();
     if (_routeCovered) setMapPointerEvents(true);
     _listCtrl.dispose();
     _searchCtrl.dispose();
@@ -143,6 +153,7 @@ class _BodyState extends State<_Body> with RouteAware {
               height: mapH,
               child: Stack(
                 children: [
+                  if (_mapReady)
                   GoogleMap(
                     initialCameraPosition: const CameraPosition(
                       target: LatLng(15.2, 103.1),
@@ -201,7 +212,9 @@ class _BodyState extends State<_Body> with RouteAware {
                       _miniCam = pos;
                       if (rotated) setState(() {});
                     },
-                  ),
+                  )
+                  else
+                    const ColoredBox(color: Color(0xFFE0E0E0)),
                   // controls ขวาบน — เข็มทิศ / ประเภทแผนที่ / ซูม +-
                   // PointerInterceptor ครอบทีละปุ่ม — ช่องว่างระหว่าง
                   // ปุ่มยังกดแผนที่ได้ ไม่กลายเป็น dead zone
