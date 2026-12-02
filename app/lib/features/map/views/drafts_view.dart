@@ -8,6 +8,7 @@ import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/core/widgets/skeleton.dart';
+import 'package:brr/core/widgets/dialog_title.dart';
 import 'package:brr/features/map/models/measurement_result.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/models/sat_thumb.dart';
@@ -89,15 +90,10 @@ class DraftsView extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Iconsax.tick_circle, color: AppColors.green, size: 26),
-            SizedBox(width: 10),
-            Text(
-              'ยืนยันบันทึกแปลง',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-          ],
+        title: dialogTitle(
+          Iconsax.tick_circle,
+          AppColors.green,
+          'ยืนยันบันทึกแปลง',
         ),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
@@ -153,16 +149,7 @@ class DraftsView extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Iconsax.trash, color: Colors.red, size: 26),
-            SizedBox(width: 10),
-            Text(
-              'ลบฉบับร่าง',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
+        title: dialogTitle(Iconsax.trash, Colors.red, 'ลบฉบับร่าง'),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
           child: Column(
@@ -226,15 +213,10 @@ class DraftsView extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Iconsax.import, color: AppColors.green, size: 26),
-            SizedBox(width: 10),
-            Text(
-              'ดาวน์โหลดข้อมูลจุดเสี่ยง',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-          ],
+        title: dialogTitle(
+          Iconsax.import,
+          AppColors.green,
+          'ดาวน์โหลดข้อมูลจุดเสี่ยง',
         ),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),

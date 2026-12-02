@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:brr/core/widgets/dialog_title.dart';
 import 'package:iconsax/iconsax.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
@@ -15,21 +16,10 @@ Future<void> showResultDialog(
   context: context,
   builder: (ctx) => AlertDialog(
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-    title: Row(
-      children: [
-        Icon(
-          success ? Iconsax.tick_circle : Iconsax.warning_2,
-          size: 26,
-          color: success ? AppColors.green : const Color(0xFFE65100),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-          ),
-        ),
-      ],
+    title: dialogTitle(
+      success ? Iconsax.tick_circle : Iconsax.warning_2,
+      success ? AppColors.green : const Color(0xFFE65100),
+      title,
     ),
     // ไม่มี message → content: null ไปเลย — ใส่ SizedBox.shrink()
     // แทน AlertDialog ยังเผื่อ contentPadding เกิดแถบว่างเพี้ยน

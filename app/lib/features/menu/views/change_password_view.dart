@@ -82,10 +82,7 @@ class _ChangePasswordState extends State<ChangePasswordView> {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(
-                color: AppColors.gold,
-                width: 2,
-              ),
+              borderSide: const BorderSide(color: AppColors.gold, width: 2),
             ),
             errorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
@@ -95,10 +92,7 @@ class _ChangePasswordState extends State<ChangePasswordView> {
             ),
             focusedErrorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(
-                color: AppColors.gold,
-                width: 2,
-              ),
+              borderSide: const BorderSide(color: AppColors.gold, width: 2),
             ),
           ),
           validator: validator,
@@ -148,8 +142,8 @@ class _ChangePasswordState extends State<ChangePasswordView> {
               _newCtrl,
               show: _showNew,
               toggle: () => setState(() => _showNew = !_showNew),
-              validator: (v) => (v == null || v.length < 6)
-                  ? 'รหัสผ่านใหม่ต้องยาวอย่างน้อย 6 ตัว'
+              validator: (v) => (v == null || v.length < 8)
+                  ? 'รหัสผ่านใหม่ต้องยาวอย่างน้อย 8 ตัว'
                   : null,
             ),
             const SizedBox(height: 16),

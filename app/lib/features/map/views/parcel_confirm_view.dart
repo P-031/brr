@@ -520,12 +520,25 @@ class _ParcelConfirmViewState extends State<ParcelConfirmView> {
                                       child: GestureDetector(
                                         onTap: () =>
                                             setState(() => _photos.removeAt(i)),
-                                        child: const CircleAvatar(
-                                          radius: 11,
-                                          backgroundColor: Colors.white,
-                                          child: Icon(
+                                        child: Container(
+                                          width: 30,
+                                          height: 30,
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: Colors.red.shade300,
+                                            ),
+                                            boxShadow: const [
+                                              BoxShadow(
+                                                color: Colors.black26,
+                                                blurRadius: 3,
+                                              ),
+                                            ],
+                                          ),
+                                          child: const Icon(
                                             Icons.close,
-                                            size: 16,
+                                            size: 20,
                                             color: Colors.red,
                                           ),
                                         ),

@@ -255,15 +255,10 @@ extension _ActivityDetailWidgets on _ActivityDetailViewState {
     context: context,
     builder: (ctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Row(
-        children: [
-          Icon(Iconsax.warning_2, size: 26, color: Color(0xFFE65100)),
-          SizedBox(width: 10),
-          Text(
-            'วันที่ไม่ถูกต้อง',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-          ),
-        ],
+      title: dialogTitle(
+        Iconsax.warning_2,
+        const Color(0xFFE65100),
+        'วันที่ไม่ถูกต้อง',
       ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),

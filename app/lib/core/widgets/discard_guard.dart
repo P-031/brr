@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:brr/core/widgets/dialog_title.dart';
 import 'package:iconsax/iconsax.dart';
 
 
@@ -9,15 +10,10 @@ Future<bool> confirmDiscardChanges(BuildContext context) async {
     context: context,
     builder: (ctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Row(
-        children: [
-          Icon(Iconsax.warning_2, size: 26, color: Color(0xFFE65100)),
-          SizedBox(width: 10),
-          Text(
-            'ออกโดยไม่บันทึก?',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-          ),
-        ],
+      title: dialogTitle(
+        Iconsax.warning_2,
+        const Color(0xFFE65100),
+        'ออกโดยไม่บันทึก?',
       ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),

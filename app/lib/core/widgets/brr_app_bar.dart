@@ -11,7 +11,9 @@ PreferredSizeWidget brrAppBar(
   String title, {
   List<Widget>? actions,
   Widget? subtitle,
+  Widget? leading,
 }) => AppBar(
+  leading: leading,
   backgroundColor: AppColors.green,
   // แถบสูงกว่า default (56) — กดง่ายขึ้นบนจอเล็ก
   toolbarHeight: 80,
@@ -32,7 +34,7 @@ PreferredSizeWidget brrAppBar(
               style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
             ),
             DefaultTextStyle(
-              style: const TextStyle(fontSize: 14, color: Colors.white70),
+              style: const TextStyle(fontSize: 17, color: Colors.white),
               child: subtitle,
             ),
           ],

@@ -11,6 +11,7 @@ import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/parcel_status/models/plot_request.dart';
 import 'package:brr/features/parcel_status/viewmodels/parcel_status_viewmodel.dart';
 import 'package:brr/core/widgets/error_retry_view.dart';
+import 'package:brr/core/widgets/dialog_title.dart';
 
 /// หน้าตัดสินคำขอ — เข้าได้เฉพาะ OFFICER (เมนูกันไว้ + backend
 /// บังคับ 403 อีกชั้น) แสดงเฉพาะคำขอ "รออนุมัติ"; กดอนุมัติ/
@@ -69,15 +70,10 @@ class _BodyState extends State<_Body> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Iconsax.tick_circle, color: AppColors.green, size: 26),
-            SizedBox(width: 10),
-            Text(
-              'ยืนยันการตัดสิน',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-          ],
+        title: dialogTitle(
+          Iconsax.tick_circle,
+          AppColors.green,
+          'ยืนยันการตัดสิน',
         ),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
@@ -201,9 +197,9 @@ class _BodyState extends State<_Body> {
                           FocusScope.of(context).unfocus();
                         },
                         child: const Icon(
-                          Iconsax.close_circle5,
-                          size: 26,
-                          color: Colors.black45,
+                          Icons.close,
+                          size: 30,
+                          color: Colors.black87,
                         ),
                       ),
                 filled: true,

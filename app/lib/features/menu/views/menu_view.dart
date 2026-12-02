@@ -1,4 +1,5 @@
 import 'package:brr/core/widgets/app_image.dart';
+import 'package:brr/core/widgets/dialog_title.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -11,6 +12,7 @@ import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
 import 'package:brr/features/menu/viewmodels/menu_viewmodel.dart';
 import 'package:brr/features/map/views/failed_edits_view.dart';
+import 'package:brr/features/menu/views/change_password_view.dart';
 import 'package:brr/features/menu/views/edit_profile_view.dart';
 import 'package:brr/features/parcel_status/views/request_approval_view.dart';
 import 'package:brr/features/settings/views/settings_view.dart';
@@ -146,11 +148,9 @@ class _MenuBody extends StatelessWidget {
                     context,
                     Iconsax.lock,
                     'เปลี่ยนรหัสผ่าน',
-                    // backend ยังไม่มี PUT /me/password — กดแล้ว
-                    // เจอ 404 หน้าตาเหมือนแอปพัง แจ้งตรงๆ ไว้ก่อน
-                    onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('ระบบเปลี่ยนรหัสผ่านยังไม่เปิดใช้'),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const ChangePasswordView(),
                       ),
                     ),
                   ),
@@ -301,16 +301,7 @@ class _FailedEditsTileState extends State<_FailedEditsTile> {
 Future<bool?> _confirmSignOut(BuildContext context) => showDialog<bool>(
   context: context,
   builder: (ctx) => AlertDialog(
-    title: const Row(
-      children: [
-        Icon(Icons.logout, color: Colors.red, size: 26),
-        SizedBox(width: 10),
-        Text(
-          'ออกจากระบบ?',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-        ),
-      ],
-    ),
+    title: dialogTitle(Icons.logout, Colors.red, 'ออกจากระบบ?'),
     actions: [
       TextButton(
         style: TextButton.styleFrom(foregroundColor: Colors.black87),
@@ -320,10 +311,7 @@ Future<bool?> _confirmSignOut(BuildContext context) => showDialog<bool>(
       FilledButton(
         style: FilledButton.styleFrom(
           backgroundColor: const Color(0xFFDC4444),
-          padding: const EdgeInsets.symmetric(
-            horizontal: 24,
-            vertical: 12,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         ),
         onPressed: () => Navigator.of(ctx).pop(true),
         child: const Text('ออกจากระบบ', style: TextStyle(fontSize: 18)),

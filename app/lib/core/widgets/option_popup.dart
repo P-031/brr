@@ -140,9 +140,9 @@ class _OptionPopupDialogState extends State<_OptionPopupDialog> {
                                 },
                                 behavior: HitTestBehavior.opaque,
                                 child: const Icon(
-                                  Iconsax.close_circle,
-                                  size: 28,
-                                  color: Colors.black54,
+                                  Icons.close,
+                                  size: 30,
+                                  color: Colors.black87,
                                 ),
                               ),
                         isDense: true,

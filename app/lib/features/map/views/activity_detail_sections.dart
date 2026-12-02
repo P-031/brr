@@ -1127,10 +1127,22 @@ extension _ActivityDetailSections on _ActivityDetailViewState {
                     right: -4,
                     child: GestureDetector(
                       onTap: () => _set(() => _photos.removeAt(i)),
-                      child: const CircleAvatar(
-                        radius: 13,
-                        backgroundColor: Colors.white,
-                        child: Icon(Icons.close, size: 18, color: Colors.red),
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.red.shade300),
+                          boxShadow: const [
+                            BoxShadow(color: Colors.black26, blurRadius: 3),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.close,
+                          size: 20,
+                          color: Colors.red,
+                        ),
                       ),
                     ),
                   ),

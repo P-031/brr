@@ -25,4 +25,8 @@ class ApiConfig {
   /// Changes the signed-in user's Keycloak password through the
   /// backend (verifies the old password, then Admin REST reset).
   static const String accountPasswordPath = '/me/password';
+
+  /// Signed-in user's profile — GET returns phone/email/photoUrl,
+  /// PATCH updates phone/email ("" clears the field).
+  static const String accountMePath = '/me';
 }

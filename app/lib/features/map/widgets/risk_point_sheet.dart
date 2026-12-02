@@ -4,6 +4,7 @@ import 'package:iconsax/iconsax.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/core/widgets/sheet_close_button.dart';
+import 'package:brr/core/widgets/dialog_title.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 
@@ -124,17 +125,10 @@ class _RiskPointSheetState extends State<_RiskPointSheet> {
     context: context,
     builder: (ctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Row(
-        children: [
-          Icon(Iconsax.warning_2, size: 26, color: Color(0xFFE65100)),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'กรุณาเลือกประเภทจุดเสี่ยง',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
+      title: dialogTitle(
+        Iconsax.warning_2,
+        const Color(0xFFE65100),
+        'กรุณาเลือกประเภทจุดเสี่ยง',
       ),
       actions: [
         FilledButton(

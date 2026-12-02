@@ -10,7 +10,6 @@ import 'package:brr/features/map/views/failed_edits_view.dart';
 import 'package:brr/features/notifications/models/notification_item.dart';
 import 'package:brr/features/notifications/viewmodels/notifications_viewmodel.dart';
 import 'package:brr/features/parcel_status/views/parcel_status_view.dart';
-import 'package:brr/features/parcel_status/views/request_approval_view.dart';
 
 /// การแจ้งเตือน — list page ดึงจาก `GET /notifications`
 /// (เปิดหน้า = อ่านแล้ว badge เคลียร์)
@@ -52,51 +51,86 @@ class _BodyState extends State<_Body> {
     final items = vm.items;
     return Scaffold(
       appBar: brrAppBar('การแจ้งเตือน'),
-      body: vm.loading
-          ? const Center(child: CircularProgressIndicator())
-          : ValueListenableBuilder<int>(
-              valueListenable: FailedEditsViewModel.countListenable,
-              builder: (context, failed, _) {
-                final banner = failed > 0 ? 1 : 0;
-                if (items.isEmpty && banner == 0) {
-                  return Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Iconsax.notification,
-                          size: 64,
-                          color: Colors.black26,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          vm.error ?? 'ยังไม่มีการแจ้งเตือน',
-                          style: const TextStyle(
-                            color: Colors.black45,
-                            fontSize: 16,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
+      body: Column(
+        children: [
+          // แถบเครื่องมือเหนือ list — เรียง/รีเฟรช/ล้างทั้งหมด
+          // (ชุดเดียวกับหน้างานค้างส่ง + หน้าสถานะแปลง)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 6, 0),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: vm.toggleSort,
+                  icon: const Icon(Iconsax.sort, size: 24),
+                  label: Text(
+                    vm.newestFirst ? 'ใหม่สุด' : 'เก่าสุด',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
                     ),
-                  );
-                }
-                return ListView.builder(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
                   ),
-                  itemCount: items.length + banner,
-                  itemBuilder: (context, i) {
-                    if (banner == 1 && i == 0) {
-                      return _FailedEditsBanner(count: failed);
-                    }
-                    final n = items[i - banner];
-                    return _NotificationTile(n: n);
-                  },
-                );
-              },
+                  style: TextButton.styleFrom(foregroundColor: Colors.black87),
+                ),
+                IconButton(
+                  iconSize: 32,
+                  padding: const EdgeInsets.all(12),
+                  icon: const Icon(Icons.autorenew),
+                  tooltip: 'รีเฟรช',
+                  onPressed: vm.load,
+                ),
+              ],
             ),
+          ),
+          Expanded(
+            child: vm.loading
+                ? const Center(child: CircularProgressIndicator())
+                : ValueListenableBuilder<int>(
+                    valueListenable: FailedEditsViewModel.countListenable,
+                    builder: (context, failed, _) {
+                      final banner = failed > 0 ? 1 : 0;
+                      if (items.isEmpty && banner == 0) {
+                        return Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Iconsax.notification,
+                                size: 64,
+                                color: Colors.black26,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                vm.error ?? 'ยังไม่มีการแจ้งเตือน',
+                                style: const TextStyle(
+                                  color: Colors.black45,
+                                  fontSize: 16,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+                      return ListView.builder(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        itemCount: items.length + banner,
+                        itemBuilder: (context, i) {
+                          if (banner == 1 && i == 0) {
+                            return _FailedEditsBanner(count: failed);
+                          }
+                          final n = items[i - banner];
+                          return _NotificationTile(n: n);
+                        },
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -176,17 +210,10 @@ class _NotificationTile extends StatelessWidget {
 
   final NotificationItem n;
 
-  /// แจ้งเตือนเรื่องคำขอ (มี requestId) กดเปิดหน้าคำขอเลย —
-  /// officer ไปหน้าตัดสิน, farmer ไปหน้าสถานะแปลงดูผล
+  /// กดการ์ด = เปิดหน้าสถานะแปลงเสมอ
   void _open(BuildContext context) {
-    if (n.requestId == null) return;
-    final officer = sessionUser(context)?.isOfficer ?? false;
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) =>
-            officer ? const RequestApprovalView() : const ParcelStatusView(),
-      ),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const ParcelStatusView()));
   }
 
   @override
@@ -198,7 +225,7 @@ class _NotificationTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          onTap: n.requestId == null ? null : () => _open(context),
+          onTap: () => _open(context),
           child: Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -209,59 +236,58 @@ class _NotificationTile extends StatelessWidget {
               ),
             ),
             child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CircleAvatar(
-            radius: 26,
-            backgroundColor: n.unread ? Colors.white : Colors.black12,
-            child: Icon(
-              Iconsax.notification,
-              size: 28,
-              color: n.unread ? AppColors.green : Colors.black45,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  n.title,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: n.unread ? FontWeight.bold : FontWeight.normal,
+                CircleAvatar(
+                  radius: 26,
+                  backgroundColor: n.unread ? Colors.white : Colors.black12,
+                  child: Icon(
+                    Iconsax.notification,
+                    size: 28,
+                    color: n.unread ? AppColors.green : Colors.black45,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  n.body,
-                  style: const TextStyle(fontSize: 16, color: Colors.black87),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  n.time,
-                  style: const TextStyle(fontSize: 14, color: Colors.black45),
-                ),
-              ],
-            ),
-          ),
-                if (n.requestId != null)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 8, top: 4),
-                    child: Icon(
-                      Icons.chevron_right,
-                      color: Colors.black45,
-                      size: 26,
-                    ),
-                  )
-                else if (n.unread)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 8, top: 4),
-                    child: CircleAvatar(
-                      radius: 5,
-                      backgroundColor: AppColors.gold,
-                    ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        n.title,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: n.unread
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        n.body,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        n.time,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: Colors.black45,
+                        ),
+                      ),
+                    ],
                   ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(left: 8, top: 4),
+                  child: Icon(
+                    Icons.chevron_right,
+                    color: Colors.black45,
+                    size: 26,
+                  ),
+                ),
               ],
             ),
           ),

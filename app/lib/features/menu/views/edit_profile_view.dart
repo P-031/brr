@@ -12,8 +12,8 @@ import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/features/auth/viewmodels/auth_viewmodel.dart';
 
 /// แก้ไขโปรไฟล์ — avatar, email, phone. Values are collected and
-/// passed to [AuthViewModel.updateProfile]; the backend call is a
-/// TODO once the API endpoint exists.
+/// passed to [AuthViewModel.updateProfile] (PATCH /me — phone/email
+/// ขึ้น backend จริง, รูปยังเก็บในเครื่อง)
 class EditProfileView extends StatefulWidget {
   const EditProfileView({super.key});
 
@@ -24,21 +24,44 @@ class EditProfileView extends StatefulWidget {
 class _EditProfileViewState extends State<EditProfileView> {
   late final TextEditingController _emailCtrl;
   late final TextEditingController _phoneCtrl;
+  late final AuthViewModel _auth;
   XFile? _photo;
+  // ค่าล่าสุดที่ sync จาก profile — ถ้าช่องยังตรงค่าเดิมแปลว่า user
+  // ไม่ได้พิมพ์ทับ อัปเดตตามค่าใหม่จาก backend ได้ (hydrate มาช้า)
+  String? _lastEmail;
+  String? _lastPhone;
 
   @override
   void initState() {
     super.initState();
-    final u = context.read<AuthViewModel>().user;
+    _auth = context.read<AuthViewModel>();
+    final u = _auth.user;
+    _lastEmail = u?.email;
+    _lastPhone = u?.phone;
     _emailCtrl = TextEditingController(text: u?.email ?? '');
-    _phoneCtrl = TextEditingController();
+    _phoneCtrl = TextEditingController(text: u?.phone ?? '');
+    _auth.addListener(_syncFromUser);
   }
 
   @override
   void dispose() {
+    _auth.removeListener(_syncFromUser);
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
     super.dispose();
+  }
+
+  void _syncFromUser() {
+    final u = _auth.user;
+    if (u == null) return;
+    if (_emailCtrl.text == (_lastEmail ?? '') && u.email != _lastEmail) {
+      _emailCtrl.text = u.email ?? '';
+    }
+    if (_phoneCtrl.text == (_lastPhone ?? '') && u.phone != _lastPhone) {
+      _phoneCtrl.text = u.phone ?? '';
+    }
+    _lastEmail = u.email;
+    _lastPhone = u.phone;
   }
 
   Future<void> _pickPhoto() async {
@@ -59,7 +82,7 @@ class _EditProfileViewState extends State<EditProfileView> {
   }
 
   Future<void> _save() async {
-    await context.read<AuthViewModel>().updateProfile(
+    final error = await context.read<AuthViewModel>().updateProfile(
       email: _emailCtrl.text.trim(),
       phone: _phoneCtrl.text.trim(),
       photoPath: _photo?.path,
@@ -67,10 +90,10 @@ class _EditProfileViewState extends State<EditProfileView> {
     if (!mounted) return;
     await showResultDialog(
       context,
-      success: true,
-      title: 'บันทึกโปรไฟล์ในเครื่องแล้ว',
+      success: error == null,
+      title: error ?? 'บันทึกโปรไฟล์แล้ว',
     );
-    if (mounted) Navigator.pop(context);
+    if (error == null && mounted) Navigator.pop(context);
   }
 
   /// ช่องกรอก — label แยกเหนือช่อง (pattern เดียวกับหน้า

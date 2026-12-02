@@ -6,6 +6,7 @@ import 'package:iconsax/iconsax.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/core/widgets/result_dialog.dart';
+import 'package:brr/core/widgets/dialog_title.dart';
 import 'package:brr/features/map/models/activity_draft.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 import 'package:brr/features/map/views/activity_detail_view.dart';
@@ -60,16 +61,7 @@ class _ActivityDraftsViewState extends State<ActivityDraftsView> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Iconsax.trash, color: Colors.red, size: 26),
-            SizedBox(width: 10),
-            Text(
-              'ลบกิจกรรมนี้?',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
+        title: dialogTitle(Iconsax.trash, Colors.red, 'ลบกิจกรรมนี้?'),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
           child: const Text(

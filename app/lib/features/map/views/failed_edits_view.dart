@@ -7,6 +7,7 @@ import 'package:brr/app_di.dart';
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/core/widgets/result_dialog.dart';
+import 'package:brr/core/widgets/dialog_title.dart';
 import 'package:brr/features/map/models/saved_records.dart';
 import 'package:brr/features/map/viewmodels/failed_edits_viewmodel.dart';
 
@@ -110,16 +111,7 @@ class _Body extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Iconsax.trash, color: Colors.red, size: 26),
-            SizedBox(width: 10),
-            Text(
-              'ลบรายการนี้?',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
+        title: dialogTitle(Iconsax.trash, Colors.red, 'ลบรายการนี้?'),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
           child: const Column(
@@ -174,16 +166,7 @@ class _Body extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Iconsax.trash, color: Colors.red, size: 26),
-            SizedBox(width: 10),
-            Text(
-              'ล้างรายการทั้งหมด?',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
+        title: dialogTitle(Iconsax.trash, Colors.red, 'ล้างรายการทั้งหมด?'),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
           child: const Column(

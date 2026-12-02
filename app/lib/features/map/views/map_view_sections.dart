@@ -146,9 +146,9 @@ extension _MapViewSections on _MapBodyState {
                       child: const Padding(
                         padding: EdgeInsets.all(6),
                         child: Icon(
-                          Iconsax.close_circle,
-                          size: 28,
-                          color: Colors.black38,
+                          Icons.close,
+                          size: 30,
+                          color: Colors.black87,
                         ),
                       ),
                     ),

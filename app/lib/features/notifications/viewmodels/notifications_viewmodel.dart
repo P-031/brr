@@ -55,6 +55,25 @@ class NotificationsViewModel extends ChangeNotifier {
   String? _error;
   String? get error => _error;
 
+  /// true = ใหม่สุดก่อน (ตรง backend order); false = เก่าสุดก่อน —
+  /// เรียงฝั่ง client ได้เพราะ list ตัดที่ 50 รายการอยู่แล้ว
+  bool _newestFirst = true;
+  bool get newestFirst => _newestFirst;
+
+  /// สลับใหม่สุด↔เก่าสุด — เรียงจาก createdAt จริง; item ที่ parse
+  /// เวลาไม่ได้ (null) ไปท้ายเสมอ
+  void toggleSort() {
+    _newestFirst = !_newestFirst;
+    _items.sort((a, b) {
+      final x = a.createdAt;
+      final y = b.createdAt;
+      if (x == null) return 1;
+      if (y == null) return -1;
+      return _newestFirst ? y.compareTo(x) : x.compareTo(y);
+    });
+    _safeNotify();
+  }
+
   bool _disposed = false;
 
   void _safeNotify() {
@@ -84,6 +103,17 @@ class NotificationsViewModel extends ChangeNotifier {
       _items
         ..clear()
         ..addAll(raw.map(NotificationItem.fromJson));
+      // backend ส่งมา desc เสมอ — ถ้าผู้ใช้เลือกเก่าสุดก่อนค้างไว้
+      // ต้องเรียงซ้ำ ไม่งั้นปุ่มกับลำดับจริงสวนทาง
+      if (!_newestFirst) {
+        _items.sort((a, b) {
+          final x = a.createdAt;
+          final y = b.createdAt;
+          if (x == null) return 1;
+          if (y == null) return -1;
+          return x.compareTo(y);
+        });
+      }
       _loading = false;
       _error = null;
       _syncBadge(serverUnread);

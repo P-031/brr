@@ -71,34 +71,88 @@ class AuthViewModel extends ChangeNotifier {
   String? get errorField => null;
   UserProfile? get user => _session?.user;
 
-  /// Saves profile edits — persists locally until the backend
-  /// profile endpoint exists (TODO: PATCH /accounts/me).
-  Future<void> updateProfile({
+  /// Saves profile edits — PATCHes /me fields (phone/email) to
+  /// the backend for real; the photo stays local (backend /me/photo
+  /// upload not wired yet). Returns an error string or null.
+  Future<String?> updateProfile({
     String? email,
     String? phone,
     String? photoPath,
   }) async {
     final s = _session;
-    if (s == null) return;
+    if (s == null) return 'ยังไม่ได้เข้าสู่ระบบ';
+    try {
+      final res = await api.patchJson(ApiConfig.accountMePath, {
+        'phone': phone ?? '',
+        'email': email ?? '',
+      });
+      if (res.statusCode != 200) {
+        try {
+          final body = jsonDecode(res.body);
+          if (body is Map && body['error'] is String) {
+            return body['error'] as String;
+          }
+        } catch (_) {}
+        return 'บันทึกโปรไฟล์ไม่สำเร็จ (${res.statusCode})';
+      }
+    } catch (_) {
+      return 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้';
+    }
+    // PATCH อาจ trigger token refresh ระหว่างรอ → อ่าน session ใหม่
+    // ไม่ใช้ s (token เก่าถูก rotate แล้ว ทับกลับ = หลุด login)
+    final cur = _session;
+    if (cur == null) return null;
     // Persist the picked photo first so the stored path points at a
     // durable copy, not the picker cache.
     final saved = photoPath != null
-        ? await _avatars.persist(photoPath, s.user.username)
+        ? await _avatars.persist(photoPath, cur.user.username)
         : null;
-    final u = s.user.copyWith(
-      email: email,
-      phone: phone,
-      photoPath: saved ?? photoPath,
-    );
     _session = AuthSession(
-      accessToken: s.accessToken,
-      user: u,
-      refreshToken: s.refreshToken,
-      idToken: s.idToken,
-      accessTokenExpiry: s.accessTokenExpiry,
+      accessToken: cur.accessToken,
+      user: cur.user.copyWith(
+        email: email,
+        phone: phone,
+        photoPath: saved ?? photoPath,
+      ),
+      refreshToken: cur.refreshToken,
+      idToken: cur.idToken,
+      accessTokenExpiry: cur.accessTokenExpiry,
     );
-    if (saved != null) await _store.savePhotoPath(u.username, saved);
+    if (saved != null) await _store.savePhotoPath(cur.user.username, saved);
     notifyListeners();
+    return null;
+  }
+
+  /// ดึง phone/email จาก `GET /me` ทับค่าจาก token claims — backend
+  /// เป็น owner ของ field เหล่านี้ (id_token ไม่มี phone claim
+  /// เลย refresh แล้วค่าจะหายถ้าไม่ดึงกลับ)
+  Future<void> _hydrateAccount() async {
+    final s = _session;
+    if (s == null) return;
+    try {
+      final res = await api.get(ApiConfig.accountMePath);
+      // session เปลี่ยนระหว่างรอ (refresh/logout) → ทิ้ง ห้ามเขียนทับ
+      if (res.statusCode != 200 || !identical(_session, s)) return;
+      final body = jsonDecode(res.body);
+      if (body is! Map) return;
+      _session = AuthSession(
+        accessToken: s.accessToken,
+        user: UserProfile(
+          id: s.user.id,
+          username: s.user.username,
+          name: s.user.name,
+          email: body['email']?.toString(),
+          phone: body['phone']?.toString(),
+          photoPath: s.user.photoPath,
+          role: s.user.role,
+          zone: s.user.zone,
+        ),
+        refreshToken: s.refreshToken,
+        idToken: s.idToken,
+        accessTokenExpiry: s.accessTokenExpiry,
+      );
+      notifyListeners();
+    } catch (_) {}
   }
 
   final AvatarStore _avatars = AvatarStore();
@@ -189,6 +243,7 @@ class AuthViewModel extends ChangeNotifier {
       await ParcelLocalStore.setUserScope(_session!.user.id);
       _status = AuthStatus.authenticated;
       _offline = false;
+      unawaited(_hydrateAccount());
       await _store.save(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
@@ -233,6 +288,7 @@ class AuthViewModel extends ChangeNotifier {
       );
       await ParcelLocalStore.setUserScope(_session!.user.id);
       _status = AuthStatus.authenticated;
+      unawaited(_hydrateAccount());
       await _store.save(_session!);
       await _remember(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));
@@ -269,6 +325,7 @@ class AuthViewModel extends ChangeNotifier {
       );
       await ParcelLocalStore.setUserScope(_session!.user.id);
       _status = AuthStatus.authenticated;
+      unawaited(_hydrateAccount());
       await _store.save(_session!);
       await _remember(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));

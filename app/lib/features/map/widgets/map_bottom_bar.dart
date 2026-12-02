@@ -4,6 +4,7 @@ import 'package:iconsax/iconsax.dart';
 
 import 'package:brr/core/theme/app_theme.dart';
 import 'package:brr/core/widgets/result_dialog.dart';
+import 'package:brr/core/widgets/dialog_title.dart';
 import 'package:brr/features/map/models/measurement_result.dart';
 import 'package:brr/features/map/viewmodels/map_viewmodel.dart';
 import 'package:brr/features/map/views/measurement_save_view.dart';
@@ -520,15 +521,10 @@ class _MapBottomBarState extends State<MapBottomBar>
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Iconsax.warning_2, size: 26, color: Color(0xFFE65100)),
-              SizedBox(width: 10),
-              Text(
-                'ยกเลิกการวัด?',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-              ),
-            ],
+          title: dialogTitle(
+            Iconsax.warning_2,
+            const Color(0xFFE65100),
+            'ยกเลิกการวัด?',
           ),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 360),

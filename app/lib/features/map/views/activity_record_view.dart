@@ -9,6 +9,7 @@ import 'package:brr/core/widgets/brr_app_bar.dart';
 import 'package:brr/core/widgets/discard_guard.dart';
 import 'package:brr/core/widgets/image_source_sheet.dart';
 import 'package:brr/core/widgets/result_dialog.dart';
+import 'package:brr/core/widgets/dialog_title.dart';
 import 'package:brr/features/map/viewmodels/parcel_detail_viewmodel.dart';
 import 'package:brr/features/map/models/parcel_meta.dart';
 import 'package:brr/features/map/models/plot_detail.dart';
@@ -76,15 +77,10 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
     context: context,
     builder: (ctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Row(
-        children: [
-          Icon(Iconsax.warning_2, size: 26, color: Color(0xFFE65100)),
-          SizedBox(width: 10),
-          Text(
-            'กรุณาเพิ่มรูปภาพก่อน',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-          ),
-        ],
+      title: dialogTitle(
+        Iconsax.warning_2,
+        const Color(0xFFE65100),
+        'กรุณาเพิ่มรูปภาพก่อน',
       ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),
@@ -206,13 +202,9 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
         backgroundColor: const Color(0xFFF4F4F4),
         appBar: brrAppBar(
           'บันทึก กิจกรรม ครั้งที่ $_activityNo',
-          subtitle: FutureBuilder<PlotDetail?>(
-            future: widget.vm.detail,
-            builder: (context, snap) {
-              final cane = (snap.data?.meta ?? p.meta)?.caneType;
-              if (cane == null) return const SizedBox.shrink();
-              return Text(cane);
-            },
+          leading: IconButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.arrow_back, size: 32),
           ),
         ),
         body: FutureBuilder<PlotDetail?>(
@@ -241,6 +233,7 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
                         meta.productionYear ?? p.productionYear ?? '',
                       ),
                       _line('หมายเลขแปลง', p.plotCode),
+                      _line('ประเภทอ้อย', meta.caneType),
                       _line('พื้นที่สำรวจ(ไร่)', rai.toStringAsFixed(2)),
                     ],
                   ),
@@ -310,12 +303,25 @@ class _ActivityRecordViewState extends State<ActivityRecordView> {
                                   child: GestureDetector(
                                     onTap: () =>
                                         setState(() => _photos.removeAt(i)),
-                                    child: const CircleAvatar(
-                                      radius: 11,
-                                      backgroundColor: Colors.white,
-                                      child: Icon(
+                                    child: Container(
+                                      width: 30,
+                                      height: 30,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.red.shade300,
+                                        ),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Colors.black26,
+                                            blurRadius: 3,
+                                          ),
+                                        ],
+                                      ),
+                                      child: const Icon(
                                         Icons.close,
-                                        size: 16,
+                                        size: 20,
                                         color: Colors.red,
                                       ),
                                     ),

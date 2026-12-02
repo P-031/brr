@@ -63,141 +63,168 @@ class _BodyState extends State<_Body> {
             final tb = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
             return _newestFirst ? tb.compareTo(ta) : ta.compareTo(tb);
           }));
-    return Column(
-      children: [
-        brrHeaderBackdrop(
-          child: Column(
-            children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.only(top: 48, bottom: 12),
-                child: const Text(
-                  'สถานะแปลง',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              if (vm.loading && tabs.isEmpty)
-                // skeleton แถว tab — เส้นข้อความเทาแนวนอน ตัวแรก
-                // มีเส้นใต้เหมือน tab ที่กำลังเลือก
-                const SkeletonPulse(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(16, 16, 16, 10),
-                    child: Row(
-                      children: [
-                        _TabSkeleton(selected: true, width: 86),
-                        SizedBox(width: 22),
-                        _TabSkeleton(width: 64),
-                        SizedBox(width: 22),
-                        _TabSkeleton(width: 74),
-                        SizedBox(width: 22),
-                        _TabSkeleton(width: 58),
-                      ],
-                    ),
-                  ),
-                )
-              else if (vm.error != null)
-                Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
-                      ),
-                    ),
-                    onPressed: vm.load,
-                    icon: const Icon(Icons.autorenew, size: 26),
-                    label: const Text(
-                      'โหลดสถานะไม่สำเร็จ — ลองใหม่',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                )
-              else
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: Row(
+    // Material ครอบเอง — view นี้ถูก push เป็นหน้าเต็มจาก
+    // หน้าแจ้งเตือนด้วย (ไม่มี Scaffold คุ้มเหมือนตอนฝังใน
+    // MainView) ไม่มี Material ancestor = พื้นดำ + ตัวอักษร
+    // fallback ขีดเส้นใต้เหลืองทั้งหน้า
+    return Material(
+      color: Colors.white,
+      child: Column(
+        children: [
+          brrHeaderBackdrop(
+            child: Column(
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.only(top: 48, bottom: 12),
+                  child: Stack(
+                    alignment: Alignment.center,
                     children: [
-                      for (var i = 0; i < tabs.length; i++)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 14),
-                          child: _chip(i, tabs[i], tabs[i] == sel),
+                      // ปุ่มกลับเฉพาะตอนถูก push เป็นหน้าเต็ม —
+                      // ตอนฝังใน MainView (IndexedStack) canPop=false
+                      // ไม่แสดง
+                      if (Navigator.of(context).canPop())
+                        Positioned(
+                          left: 4,
+                          child: IconButton(
+                            onPressed: () => Navigator.of(context).maybePop(),
+                            icon: const Icon(
+                              Icons.arrow_back,
+                              color: Colors.white,
+                              size: 30,
+                            ),
+                          ),
                         ),
+                      const Text(
+                        'สถานะแปลง',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              const Divider(height: 1, color: Colors.white38),
-            ],
-          ),
-        ),
-        // แถบเครื่องมือเหนือ list — เรียงใหม่/เก่า + รีเฟรช
-        // (ชุดเดียวกับหน้าการแก้ไขที่ส่งไม่สำเร็จ) ใช้ได้ทุก
-        // tab แม้ tab ว่าง — รีเฟรชยังจำเป็น
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 6, 0),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton.icon(
-                onPressed: () => setState(() => _newestFirst = !_newestFirst),
-                icon: const Icon(Iconsax.sort, size: 24),
-                label: Text(
-                  _newestFirst ? 'ใหม่สุด' : 'เก่าสุด',
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
+                if (vm.loading && tabs.isEmpty)
+                  // skeleton แถว tab — เส้นข้อความเทาแนวนอน ตัวแรก
+                  // มีเส้นใต้เหมือน tab ที่กำลังเลือก
+                  const SkeletonPulse(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(16, 16, 16, 10),
+                      child: Row(
+                        children: [
+                          _TabSkeleton(selected: true, width: 86),
+                          SizedBox(width: 22),
+                          _TabSkeleton(width: 64),
+                          SizedBox(width: 22),
+                          _TabSkeleton(width: 74),
+                          SizedBox(width: 22),
+                          _TabSkeleton(width: 58),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (vm.error != null)
+                  Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
+                        ),
+                      ),
+                      onPressed: vm.load,
+                      icon: const Icon(Icons.autorenew, size: 26),
+                      label: const Text(
+                        'โหลดสถานะไม่สำเร็จ — ลองใหม่',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < tabs.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 14),
+                            child: _chip(i, tabs[i], tabs[i] == sel),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                style: TextButton.styleFrom(foregroundColor: Colors.black87),
-              ),
-              IconButton(
-                iconSize: 32,
-                padding: const EdgeInsets.all(12),
-                icon: const Icon(Icons.autorenew),
-                tooltip: 'รีเฟรช',
-                onPressed: vm.load,
-              ),
-            ],
+                const Divider(height: 1, color: Colors.white38),
+              ],
+            ),
           ),
-        ),
-        Expanded(
-          child: vm.requestsError != null
-              // แถบ tab โหลดได้แต่ list ล้ม — แจ้ง + ให้ retry เฉพาะ
-              // ส่วน list ไม่ทำทั้งหน้าเสีย
-              ? ErrorRetryView('โหลดรายการไม่สำเร็จ', onRetry: vm.load)
-              : vm.loading
-              ? const Center(child: CircularProgressIndicator())
-              : vm.error != null
-              // แถบสถานะมาไม่ได้เลย — บอกสาเหตุกลางจอ ไม่ใช่โชว์
-              // "ไม่มีข้อมูล" ทั้งที่ปัญหาคือติดต่อ server ไม่ได้
-              ? ErrorRetryView(
-                  vm.error!.replaceFirst('Exception: ', ''),
-                  onRetry: vm.load,
-                )
-              : items.isEmpty
-              ? const Center(
-                  child: Text('ไม่มีข้อมูล', style: TextStyle(fontSize: 19)),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: items.length,
-                  itemBuilder: (context, i) => _RequestCard(
-                    r: items[i],
-                    status: sel!,
-                    loader: vm.satThumb,
+          // แถบเครื่องมือเหนือ list — เรียงใหม่/เก่า + รีเฟรช
+          // (ชุดเดียวกับหน้าการแก้ไขที่ส่งไม่สำเร็จ) ใช้ได้ทุก
+          // tab แม้ tab ว่าง — รีเฟรชยังจำเป็น
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 6, 0),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: () => setState(() => _newestFirst = !_newestFirst),
+                  icon: const Icon(Iconsax.sort, size: 24),
+                  label: Text(
+                    _newestFirst ? 'ใหม่สุด' : 'เก่าสุด',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
+                  style: TextButton.styleFrom(foregroundColor: Colors.black87),
                 ),
-        ),
-      ],
+                IconButton(
+                  iconSize: 32,
+                  padding: const EdgeInsets.all(12),
+                  icon: const Icon(Icons.autorenew),
+                  tooltip: 'รีเฟรช',
+                  onPressed: vm.load,
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: vm.requestsError != null
+                // แถบ tab โหลดได้แต่ list ล้ม — แจ้ง + ให้ retry เฉพาะ
+                // ส่วน list ไม่ทำทั้งหน้าเสีย
+                ? ErrorRetryView('โหลดรายการไม่สำเร็จ', onRetry: vm.load)
+                : vm.loading
+                ? const Center(child: CircularProgressIndicator())
+                : vm.error != null
+                // แถบสถานะมาไม่ได้เลย — บอกสาเหตุกลางจอ ไม่ใช่โชว์
+                // "ไม่มีข้อมูล" ทั้งที่ปัญหาคือติดต่อ server ไม่ได้
+                ? ErrorRetryView(
+                    vm.error!.replaceFirst('Exception: ', ''),
+                    onRetry: vm.load,
+                  )
+                : items.isEmpty
+                ? const Center(
+                    child: Text('ไม่มีข้อมูล', style: TextStyle(fontSize: 19)),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: items.length,
+                    itemBuilder: (context, i) => _RequestCard(
+                      r: items[i],
+                      status: sel!,
+                      loader: vm.satThumb,
+                    ),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 

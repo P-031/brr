@@ -90,16 +90,7 @@ extension _ParcelInfoSheetSections on _ParcelInfoSheetState {
       context: context,
       builder: (_) => AlertDialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 72),
-        title: const Row(
-          children: [
-            Icon(Iconsax.home_2, color: AppColors.gold, size: 26),
-            SizedBox(width: 10),
-            Text(
-              'บ้านชาวไร่',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
+        title: dialogTitle(Iconsax.home_2, AppColors.gold, 'บ้านชาวไร่'),
         content: rows.isEmpty
             ? const Text('ยังไม่มีข้อมูลที่อยู่')
             : SizedBox(
