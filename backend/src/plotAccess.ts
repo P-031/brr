@@ -49,8 +49,20 @@ export const summarySelect = {
 
 export type PlotSummaryRow = Prisma.PlotGetPayload<{ select: typeof summarySelect }>;
 
-export async function farmerIdsForList(user: AuthUser, requestedFarmerId: string | undefined): Promise<string[]> {
-  if (user.role === "FARMER") return [user.id];
+/**
+ * รายการ farmerId ที่ใช้กรอง Plot ใน DB
+ * - mine=true → เฉพาะแปลงของ User นี้เอง (`Plot.farmerId = user.id`)
+ *   ใช้แท็บ "แปลงของฉัน" ทั้งชาวไร่และเจ้าหน้าที่ (เช่น tsf01 มี ≤10 แปลง)
+ * - ชาวไร่ (ไม่ mine) → เหมือน mine อยู่แล้ว
+ * - เจ้าหน้าที่ → ชาวไร่ใน FarmerCare หรือคนที่ขอมาถ้าอยู่ในความดูแล
+ */
+export async function farmerIdsForList(
+  user: AuthUser,
+  requestedFarmerId: string | undefined,
+  opts?: { mine?: boolean },
+): Promise<string[]> {
+  // อิงตาราง: Plot.farmerId = User.id ของคนที่ล็อกอิน
+  if (opts?.mine || user.role === "FARMER") return [user.id];
 
   const links = await prisma.farmerCare.findMany({
     where: { officerId: user.id },

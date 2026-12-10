@@ -209,16 +209,14 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     _items = const [];
     _nextCursor = null;
     _safeNotify();
-    // SWR — ตัวกรองว่าง: เสิร์ฟเพจเก่าจากเครื่องทันที (เปิดหน้า
-    // เห็น list เลย ไม่มี skeleton ค้าง/ออฟไลน์ก็มีของโชว์)
-    // แล้ว fetch สดมาทับต่อ
-    if (_filtersEmpty) {
+    // SWR — เฉพาะแท็บ "แปลงทั้งหมด" + ตัวกรองว่าง: cache บนเครื่อง
+    // เป็นของทั้งหมด (หมื่นรายการ) ห้ามเสิร์ฟตอนแท็บของฉัน
+    // ไม่งั้น tsf01 เห็น 10005 ทั้งที่ตัวเองมี ≤10
+    if (_filtersEmpty && _scope == PlotOwnershipScope.all) {
       final cached = await _service.loadCachedPlotsList();
       if (epoch != _fetchEpoch) return;
       if (cached != null) {
         _applyPage(cached);
-        // ป้าย "อัปเดตล่าสุด" ตามเวลาเขียน cache — รู้ว่าของที่เห็น
-        // เก่าแค่ไหนระหว่างรอ fetch สด
         _dataAsOf = await _service.plotsListCacheTime();
         if (epoch != _fetchEpoch) return;
         _safeNotify();
@@ -249,34 +247,12 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
-  /// ใส่เพจลง state — แหล่งจริงคือ DB ผ่าน API
-  /// (`Plot.farmerId IN User.id` ฝั่ง backend); แท็บของฉันกรอง
-  /// cache ซ้ำด้วย accountId (= User.id จาก /me) เท่านั้น
+  /// ใส่เพจลง state — total/items มาจาก DB ผ่าน API ตรงๆ
+  /// (แท็บของฉันส่ง mine=1 แล้ว)
   void _applyPage(PlotPage page) {
-    final scoped = _ownPlotsOnly(page.items);
-    _items = scoped;
-    if (scoped.length != page.items.length) {
-      // cache มีแปลงคนอื่นปน — total/cursor ของเพจเดิมใช้ไม่ได้
-      _total = scoped.length;
-      _nextCursor = null;
-    } else {
-      _total = page.total;
-      _nextCursor = page.nextCursor;
-    }
-  }
-
-  /// ชาวไร่ + แท็บของฉัน + มี accountId แล้ว → เหลือแปลงที่
-  /// farmerId = User.id ใน DB; ยังไม่มี accountId / เป็น officer /
-  /// แท็บทั้งหมด = ใช้ผล API ตามสิทธิ์ใน DB ตรงๆ
-  List<PlotListItem> _ownPlotsOnly(List<PlotListItem> items) {
-    if (_scope != PlotOwnershipScope.mine) return items;
-    final u = _user;
-    final accountId = u?.accountId;
-    if (u == null || !u.isFarmer || accountId == null || accountId.isEmpty) {
-      return items;
-    }
-    // เทียบแค่ Plot.farmerId กับ User.id — ไม่ใช้ Keycloak sub
-    return [for (final p in items) if (p.farmerId == accountId) p];
+    _items = page.items;
+    _total = page.total;
+    _nextCursor = page.nextCursor;
   }
 
   Future<void> loadMore() async {
@@ -288,15 +264,9 @@ class PlotActivitiesViewModel extends ChangeNotifier {
       final page = await _fetch(cursor: _nextCursor);
       // refresh มาแทรกระหว่างรอ → ผลของเพจเก่าไม่เอามาต่อ list ใหม่
       if (epoch != _fetchEpoch) return;
-      final more = _ownPlotsOnly(page.items);
-      _items = [..._items, ...more];
-      if (more.length != page.items.length) {
-        _total = _items.length;
-        _nextCursor = null;
-      } else {
-        _nextCursor = page.nextCursor;
-        _total = page.total;
-      }
+      _items = [..._items, ...page.items];
+      _nextCursor = page.nextCursor;
+      _total = page.total;
     } catch (e) {
       if (epoch == _fetchEpoch) {
         _error = '$e'.replaceFirst('Exception: ', '');
@@ -349,6 +319,8 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     planted: _planted,
     groupKinds: _groupKinds,
     search: search,
+    // ของฉัน → DB WHERE farmerId = User.id; ทั้งหมด → ตามสิทธิ์ role
+    mine: _scope == PlotOwnershipScope.mine,
   );
 
   /// ค้นคำเดียว — ผลว่าง → ลอง variant เผื่อพิมพ์ผิดต่อ

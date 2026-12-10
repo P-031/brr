@@ -309,7 +309,10 @@ fieldRouter.get(
     const planted = queryText(req.query.planted);
     const groupKind = queryText(req.query.groupKind);
     const search = queryText(req.query.search);
-    const farmerIds = await farmerIdsForList(user, queryText(req.query.farmerId));
+    // mine=1 → Plot.farmerId = User.id ของคนล็อกอินเท่านั้น
+    // (แท็บแปลงของฉัน — เจ้าหน้าที่อย่าง tsf01 ต้องได้แค่แปลงตัวเอง ไม่ใช่ทั้งความดูแล)
+    const mine = queryText(req.query.mine) === "1";
+    const farmerIds = await farmerIdsForList(user, queryText(req.query.farmerId), { mine });
     if (farmerIds.length === 0 ) {
       res.json ({ items: [], nextCursor: null , total: 0});
       return;
