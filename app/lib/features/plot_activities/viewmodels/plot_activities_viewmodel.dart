@@ -40,7 +40,10 @@ class PlotActivitiesViewModel extends ChangeNotifier {
   UserProfile? _user;
   UserProfile? get user => _user;
 
-  /// อัปเดตโปรไฟล์หลัง /me hydrate (ได้ accountId) โดยไม่สร้าง VM ใหม่
+  /// อัปเดตโปรไฟล์หลัง /me hydrate — ไม่ refresh ซ้ำ
+  /// (แท็บของฉันใช้ mine=1 ที่ backend อ่าน User.id จาก token อยู่แล้ว
+  /// เคย refresh ตอนได้ accountId → เคลียร์การ์ดเหลือแต่ตัวเลข [N]
+  /// จนไม่มีปุ่มเลือกให้กด)
   void updateUser(UserProfile? user) {
     if (user?.id == _user?.id &&
         user?.accountId == _user?.accountId &&
@@ -48,16 +51,8 @@ class PlotActivitiesViewModel extends ChangeNotifier {
         user?.role == _user?.role) {
       return;
     }
-    final needRefresh =
-        _scope == PlotOwnershipScope.mine &&
-        user?.accountId != null &&
-        user?.accountId != _user?.accountId;
     _user = user;
-    if (needRefresh) {
-      unawaited(refresh());
-    } else {
-      _safeNotify();
-    }
+    _safeNotify();
   }
 
   /// แท็บแปลงของฉัน / แปลงทั้งหมด — ค่าเริ่มต้นของฉัน
@@ -208,6 +203,7 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     _error = null;
     _items = const [];
     _nextCursor = null;
+    _total = 0;
     _safeNotify();
     // SWR — เฉพาะแท็บ "แปลงทั้งหมด" + ตัวกรองว่าง: cache บนเครื่อง
     // เป็นของทั้งหมด (หมื่นรายการ) ห้ามเสิร์ฟตอนแท็บของฉัน

@@ -563,8 +563,38 @@ class _BodyState extends State<_Body> with RouteAware {
       if (vm.error != null) {
         return _ErrorState(message: vm.error!, onRetry: vm.refresh);
       }
-      return const Center(
-        child: Text('ไม่พบแปลงตามเงื่อนไข', style: TextStyle(fontSize: 16)),
+      // ข้อความเข้ม + ปุ่มรีลอง — เดิมตัวอักษรจาง ดูเหมือนจอว่าง
+      // ทั้งที่มีตัวเลขบนปุ่มเขียว (user งงว่าไม่มีปุ่มเลือก)
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'ไม่พบแปลงตามเงื่อนไข',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.black87,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'ปุ่มเลือกอยู่บนการ์ดแปลงด้านล่างเมื่อมีรายการ',
+                style: TextStyle(fontSize: 15, color: Colors.black87),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: vm.refresh,
+                style: FilledButton.styleFrom(backgroundColor: AppColors.green),
+                child: const Text('โหลดใหม่'),
+              ),
+            ],
+          ),
+        ),
       );
     }
     // แปลงที่เลือกขึ้นการ์ดแรกของ list — เรียงเฉพาะชั้นแสดงผล
