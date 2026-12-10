@@ -22,8 +22,12 @@
 
 ## ก่อนขึ้นเซิร์ฟเวอร์จริง
 - เอา `ALLOW_ISSUER_ALIASES` และ `LOG_REQUESTS` ออกจาก `compose.yaml`
-- เอา `ALLOW_USERNAME_REBIND` ออกจาก `.env`
 - ตั้ง `CORS_ORIGINS` เป็นโดเมนจริง และให้ Keycloak ใช้ HTTPS
+
+## ชาวไร่ไม่เห็นแปลง (อิง DB)
+- แปลงผูกที่ `Plot.farmerId = User.id` — login ผูก Keycloak sub เข้า `User.keycloakId`
+- ถ้า Keycloak ถูกล้าง sub ใหม่ ระบบหา `User.username` เดิมแล้วอัปเดต `keycloakId` ให้
+- เช็กจำนวนแปลงต่อชาวไร่: `npm run db:farmer-plots`
 
 ## กฎ
 - migration ที่รันไปแล้ว ห้ามแก้ ให้เขียน migration ใหม่แทน

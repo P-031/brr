@@ -230,8 +230,27 @@ extension _PlotActivitiesInteractions on _BodyState {
   }
 
   /// ปุ่ม "แสดงผลบนแผนที่" → MapView เต็มจอโหมดแผนที่แปลง
-  /// (ไม่เด้งหน้าดาวน์โหลดซ้ำ; ฟิลเตอร์ปีส่งต่อให้ viewport fetch ด้วย)
+  /// ถ้ามีรายการใน list ให้ seed เข้าแผนที่ด้วย — กดแล้วเห็นแปลง
+  /// ทันทีแม้ยังไม่ได้แตะปุ่มเลือกบนการ์ด
   void _openFullMap(PlotActivitiesViewModel vm) {
+    final seeded = [
+      for (final item in vm.items.take(30))
+        Parcel(
+          id: item.id,
+          name: item.name,
+          owner: item.farmerName,
+          productionYear: item.productionYear,
+          points: item.points,
+          centerOverride: item.centerLat != null && item.centerLng != null
+              ? ll.LatLng(item.centerLat!, item.centerLng!)
+              : null,
+          meta: ParcelMeta({
+            if (item.sequenceNo != null) 'sequenceNo': item.sequenceNo,
+            if (item.rootNo != null) 'rootNo': item.rootNo,
+            if (item.zone != null) 'zone': item.zone,
+          }),
+        ),
+    ];
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => MapView(
@@ -240,6 +259,7 @@ extension _PlotActivitiesInteractions on _BodyState {
           createViewModel: () => createMapViewModel(
             context,
             canDrawManually: false,
+            initialParcels: seeded.isEmpty ? null : seeded,
             yearAllowlist: vm.years.isEmpty ? null : {...vm.years},
           ),
         ),

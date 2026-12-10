@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 
 import 'package:brr/core/services/api_client.dart';
 import 'package:brr/core/utils/fuzzy_search.dart';
+import 'package:brr/features/auth/models/user_profile.dart';
 import 'package:brr/features/map/data/location_service.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
 import 'package:brr/features/map/data/satellite_thumb_service.dart';
@@ -12,20 +13,58 @@ import 'package:brr/features/map/models/sat_thumb.dart';
 import 'package:brr/features/map/viewmodels/plot_download_viewmodel.dart';
 import 'package:brr/features/plot_activities/models/plot_list_item.dart';
 
+/// ขอบเขตรายการในหน้ากิจกรรมแปลง — "แปลงของฉัน" vs "แปลงทั้งหมด"
+enum PlotOwnershipScope { mine, all }
+
 /// หน้ากิจกรรมแปลง — รายการแปลงแบบเพจ (30/ครั้ง) + ตัวกรองจาก backend
 /// ตัวเลือกฟิลเตอร์ (ปี/เขต/ประเภทอ้อย) ดึงจาก /plots/years + /meta/options
 /// ไม่ hardcode ค่าใน UI
 class PlotActivitiesViewModel extends ChangeNotifier {
-  PlotActivitiesViewModel(ParcelService service) : _service = service {
+  PlotActivitiesViewModel(ParcelService service, {UserProfile? user})
+    : _service = service,
+      _user = user {
     unawaited(_loadFilterOptions());
     unawaited(refresh());
   }
 
-  /// สร้างจาก session api — view ส่งแค่นี้ ไม่ต้องเห็น ParcelService
-  PlotActivitiesViewModel.forApi(ApiClient? api) : this(ParcelService(api));
+  /// สร้างจาก session api + user — view ส่งแค่นี้ ไม่ต้องเห็น ParcelService
+  PlotActivitiesViewModel.forApi(ApiClient? api, {UserProfile? user})
+    : this(ParcelService(api), user: user);
 
   final ParcelService _service;
   final LocationService _location = LocationService();
+
+  /// session ตอนสร้าง VM — ใช้กรอง "แปลงของฉัน" (accountId/username)
+  /// ไม่เก็บ BuildContext; Auth hydrate accountId ทีหลังต้อง
+  /// [updateUser] จาก view
+  UserProfile? _user;
+  UserProfile? get user => _user;
+
+  /// อัปเดตโปรไฟล์หลัง /me hydrate — ไม่ refresh ซ้ำ
+  /// (แท็บของฉันใช้ mine=1 ที่ backend อ่าน User.id จาก token อยู่แล้ว
+  /// เคย refresh ตอนได้ accountId → เคลียร์การ์ดเหลือแต่ตัวเลข [N]
+  /// จนไม่มีปุ่มเลือกให้กด)
+  void updateUser(UserProfile? user) {
+    if (user?.id == _user?.id &&
+        user?.accountId == _user?.accountId &&
+        user?.username == _user?.username &&
+        user?.role == _user?.role) {
+      return;
+    }
+    _user = user;
+    _safeNotify();
+  }
+
+  /// แท็บแปลงของฉัน / แปลงทั้งหมด — ค่าเริ่มต้นของฉัน
+  PlotOwnershipScope _scope = PlotOwnershipScope.mine;
+  PlotOwnershipScope get scope => _scope;
+
+  void setScope(PlotOwnershipScope value) {
+    if (_scope == value) return;
+    _scope = value;
+    _safeNotify();
+    unawaited(refresh());
+  }
 
   /// loader รูปดาวเทียมให้ widget SatelliteThumb — view ไม่เห็น
   /// ชั้น data ตรงๆ
@@ -164,19 +203,16 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     _error = null;
     _items = const [];
     _nextCursor = null;
+    _total = 0;
     _safeNotify();
-    // SWR — ตัวกรองว่าง: เสิร์ฟเพจเก่าจากเครื่องทันที (เปิดหน้า
-    // เห็น list เลย ไม่มี skeleton ค้าง/ออฟไลน์ก็มีของโชว์)
-    // แล้ว fetch สดมาทับต่อ
-    if (_filtersEmpty) {
+    // SWR — เฉพาะแท็บ "แปลงทั้งหมด" + ตัวกรองว่าง: cache บนเครื่อง
+    // เป็นของทั้งหมด (หมื่นรายการ) ห้ามเสิร์ฟตอนแท็บของฉัน
+    // ไม่งั้น tsf01 เห็น 10005 ทั้งที่ตัวเองมี ≤10
+    if (_filtersEmpty && _scope == PlotOwnershipScope.all) {
       final cached = await _service.loadCachedPlotsList();
       if (epoch != _fetchEpoch) return;
       if (cached != null) {
-        _items = cached.items;
-        _nextCursor = cached.nextCursor;
-        _total = cached.total;
-        // ป้าย "อัปเดตล่าสุด" ตามเวลาเขียน cache — รู้ว่าของที่เห็น
-        // เก่าแค่ไหนระหว่างรอ fetch สด
+        _applyPage(cached);
         _dataAsOf = await _service.plotsListCacheTime();
         if (epoch != _fetchEpoch) return;
         _safeNotify();
@@ -189,16 +225,12 @@ class PlotActivitiesViewModel extends ChangeNotifier {
         // query ทีละคำ — ผล union ตัวเต็มทับต่อเมื่อเสร็จ
         onPartial: (p) {
           if (epoch != _fetchEpoch) return;
-          _items = p.items;
-          _nextCursor = p.nextCursor;
-          _total = p.total;
+          _applyPage(p);
           _safeNotify();
         },
       );
       if (epoch != _fetchEpoch) return;
-      _items = page.items;
-      _nextCursor = page.nextCursor;
-      _total = page.total;
+      _applyPage(page);
       _dataAsOf = DateTime.now();
     } catch (e) {
       if (epoch == _fetchEpoch) {
@@ -209,6 +241,14 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     if (epoch != _fetchEpoch) return;
     _loading = false;
     _safeNotify();
+  }
+
+  /// ใส่เพจลง state — total/items มาจาก DB ผ่าน API ตรงๆ
+  /// (แท็บของฉันส่ง mine=1 แล้ว)
+  void _applyPage(PlotPage page) {
+    _items = page.items;
+    _total = page.total;
+    _nextCursor = page.nextCursor;
   }
 
   Future<void> loadMore() async {
@@ -275,6 +315,8 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     planted: _planted,
     groupKinds: _groupKinds,
     search: search,
+    // ของฉัน → DB WHERE farmerId = User.id; ทั้งหมด → ตามสิทธิ์ role
+    mine: _scope == PlotOwnershipScope.mine,
   );
 
   /// ค้นคำเดียว — ผลว่าง → ลอง variant เผื่อพิมพ์ผิดต่อ

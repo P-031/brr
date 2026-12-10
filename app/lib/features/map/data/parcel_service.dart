@@ -830,6 +830,8 @@ class ParcelService {
     Set<bool>? planted,
     Set<String>? groupKinds,
     String? search,
+    /// true → backend กรอง `Plot.farmerId = User.id` (แท็บแปลงของฉัน)
+    bool mine = false,
   }) async {
     if (!ApiConfig.enabled || _api == null) {
       const PlotPage empty = (items: [], nextCursor: null, total: 0);
@@ -864,14 +866,16 @@ class ParcelService {
     if (search != null && search.isNotEmpty) {
       p.write('&search=${Uri.encodeQueryComponent(search)}');
     }
+    // อิง DB: แปลงของฉัน = WHERE "farmerId" = User.id ของ session
+    if (mine) p.write('&mine=1');
     final res = await _api.get('${ApiEndpoints.plots}?$p');
     if (res.statusCode != 200) {
       throw Exception('โหลดรายการแปลงไม่สำเร็จ (${res.statusCode})');
     }
-    // cache เฉพาะเพจแรกของ list ตัวกรองว่าง — หน้ากิจกรรมแปลง
-    // เปิดมาเสิร์ฟของเก่าทันทีแล้ว refresh เงียบ (SWR เดียวกับ
-    // meta/options); filter อื่นไม่ cache — key matrix ไม่คุ้ม
-    if (cursor == null &&
+    // cache เฉพาะเพจแรกของ "แปลงทั้งหมด" ตัวกรองว่าง —
+    // ห้าม cache ผล mine (ของฉัน) ทับของทั้งหมด
+    if (!mine &&
+        cursor == null &&
         (years == null || years.isEmpty) &&
         (zones == null || zones.isEmpty) &&
         (caneTypes == null || caneTypes.isEmpty) &&

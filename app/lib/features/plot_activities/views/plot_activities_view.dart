@@ -14,6 +14,7 @@ import 'package:brr/core/utils/fuzzy_search.dart';
 import 'package:brr/core/utils/thai_date.dart';
 import 'package:brr/core/widgets/result_dialog.dart';
 import 'package:brr/core/widgets/skeleton.dart';
+import 'package:brr/features/auth/viewmodels/auth_viewmodel.dart';
 import 'package:brr/features/map/models/parcel.dart';
 import 'package:brr/features/map/models/parcel_meta.dart';
 import 'package:brr/features/map/models/sat_thumb.dart';
@@ -66,6 +67,8 @@ class _BodyState extends State<_Body> with RouteAware {
   MapType _mapType = MapType.satellite;
   bool _locating = false;
   bool _downloading = false;
+  /// กันเรียก updateUser ซ้ำทุก rebuild ตอน accountId ยังเท่าเดิม
+  String? _pushedAccountId;
 
   /// แผนที่ย่อสร้างหลัง transition จบ — สร้างระหว่างหน้าเลื่อน
   /// ทำให้กดเข้าหน้านี้แล้วเฟรมค้าง
@@ -129,6 +132,16 @@ class _BodyState extends State<_Body> with RouteAware {
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<PlotActivitiesViewModel>();
+    // /me hydrate ได้ accountId ทีหลังสร้าง VM — watch Auth เพื่อ
+    // รับค่าใหม่ แล้วส่งต่อให้กรองด้วย DB id (ไม่ใช่ Keycloak sub)
+    final session = context.watch<AuthViewModel>().user;
+    if (session?.accountId != _pushedAccountId ||
+        session?.username != vm.user?.username) {
+      _pushedAccountId = session?.accountId;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) vm.updateUser(session);
+      });
+    }
     _maybeFit(vm);
     _maybeFocusSelected(vm);
     // ไม่มี AppBar เขียว — แผนที่ย่อขึ้นไปชิดขอบบนของจอทับ status bar
@@ -443,6 +456,30 @@ class _BodyState extends State<_Body> with RouteAware {
                 ],
               ),
             ),
+            // แท็บแปลงของฉัน / แปลงทั้งหมด — ของฉันกรองด้วย
+            // accountId หรือรหัสชาวไร่ (ห้ามเทียบ Keycloak sub)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _OwnershipTab(
+                      label: 'แปลงของฉัน',
+                      selected: vm.scope == PlotOwnershipScope.mine,
+                      onTap: () => vm.setScope(PlotOwnershipScope.mine),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _OwnershipTab(
+                      label: 'แปลงทั้งหมด',
+                      selected: vm.scope == PlotOwnershipScope.all,
+                      onTap: () => vm.setScope(PlotOwnershipScope.all),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
               child: SizedBox(
@@ -526,8 +563,38 @@ class _BodyState extends State<_Body> with RouteAware {
       if (vm.error != null) {
         return _ErrorState(message: vm.error!, onRetry: vm.refresh);
       }
-      return const Center(
-        child: Text('ไม่พบแปลงตามเงื่อนไข', style: TextStyle(fontSize: 16)),
+      // ข้อความเข้ม + ปุ่มรีลอง — เดิมตัวอักษรจาง ดูเหมือนจอว่าง
+      // ทั้งที่มีตัวเลขบนปุ่มเขียว (user งงว่าไม่มีปุ่มเลือก)
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'ไม่พบแปลงตามเงื่อนไข',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.black87,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'ปุ่มเลือกอยู่บนการ์ดแปลงด้านล่างเมื่อมีรายการ',
+                style: TextStyle(fontSize: 15, color: Colors.black87),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: vm.refresh,
+                style: FilledButton.styleFrom(backgroundColor: AppColors.green),
+                child: const Text('โหลดใหม่'),
+              ),
+            ],
+          ),
+        ),
       );
     }
     // แปลงที่เลือกขึ้นการ์ดแรกของ list — เรียงเฉพาะชั้นแสดงผล

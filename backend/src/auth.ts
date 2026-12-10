@@ -34,6 +34,60 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction) {
   authenticate(req).then(() => next(), next);
 }
 
+/**
+ * หาแถว User ใน DB ที่ต้องใช้ตอน login — อิงตารางจริง:
+ *   Plot.farmerId = User.id
+ *   User.keycloakId = Keycloak sub
+ *
+ * ลำดับ: keycloakId ตรง → ใช้แถวนั้น; ไม่เจอ → หา username เดิมแล้ว
+ * ผูก keycloakId ใหม่เข้าแถวนั้น (กันสร้าง User ใหม่แล้วแปลงหลุดเพราะ
+ * farmerId ชี้แถวเก่า); ไม่มีทั้งคู่ → สร้างแถวใหม่
+ */
+export async function resolveDbUser(input: {
+  keycloakId: string;
+  username: string;
+  role: AuthUser["role"];
+  displayName: string;
+}) {
+  const existingByKeycloak = await prisma.user.findUnique({
+    where: { keycloakId: input.keycloakId },
+  });
+  if (existingByKeycloak) {
+    return prisma.user.update({
+      where: { id: existingByKeycloak.id },
+      data: {
+        username: input.username,
+        role: input.role,
+        displayName: input.displayName,
+      },
+    });
+  }
+
+  // ไม่เจอ keycloakId — ผูกเข้า User.username เดิมเพื่อคง Plot.farmerId
+  const existingByUsername = await prisma.user.findUnique({
+    where: { username: input.username },
+  });
+  if (existingByUsername) {
+    return prisma.user.update({
+      where: { id: existingByUsername.id },
+      data: {
+        keycloakId: input.keycloakId,
+        role: input.role,
+        displayName: input.displayName,
+      },
+    });
+  }
+
+  return prisma.user.create({
+    data: {
+      keycloakId: input.keycloakId,
+      username: input.username,
+      role: input.role,
+      displayName: input.displayName,
+    },
+  });
+}
+
 export async function authenticate(req: Request): Promise<void> {
   const header = req.header("authorization");
   if (!header?.startsWith("Bearer ")) throw new HttpError(401, "ต้องเข้าสู่ระบบ");
@@ -55,27 +109,14 @@ export async function authenticate(req: Request): Promise<void> {
   const username = textClaim(payload, "preferred_username") ?? payload.sub;
   const displayName = textClaim(payload, "name") ?? username;
 
-  const existingByKeycloak = await prisma.user.findUnique({ where: { keycloakId: payload.sub } });
-  const user = existingByKeycloak
-    ? await prisma.user.update({
-        where: { id: existingByKeycloak.id },
-        data: { username, role, displayName },
-      })
-    : await prisma.user
-        .create({ data: { keycloakId: payload.sub, username, role, displayName } })
-        .catch(async (error: unknown) => {
-          // ผูกบัญชีเดิมจากชื่อผู้ใช้ได้เฉพาะเมื่อตั้ง ALLOW_USERNAME_REBIND=1
-          // ใช้ตอน Keycloak ถูกล้างแล้วต้องการคืนแปลงเดิม
-          if (process.env.ALLOW_USERNAME_REBIND !== "1") throw error;
-          if (!error || typeof error !== "object" || !("code" in error) || error.code !== "P2002") throw error;
-          const byUsername = await prisma.user.findUnique({ where: { username } });
-          if (!byUsername) throw error;
-          return prisma.user.update({
-            where: { id: byUsername.id },
-            data: { keycloakId: payload.sub, role, displayName },
-          });
-        });
+  const user = await resolveDbUser({
+    keycloakId: payload.sub,
+    username,
+    role,
+    displayName,
+  });
 
+  // req.user.id = User.id ใน DB (= ค่าที่ Plot.farmerId อ้าง) ไม่ใช่ Keycloak sub
   req.user = {
     id: user.id,
     keycloakId: user.keycloakId,

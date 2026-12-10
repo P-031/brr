@@ -64,7 +64,10 @@ NotificationsViewModel createNotificationsViewModel(BuildContext context) =>
     NotificationsViewModel.forApi(context.read<ApiClient>());
 
 PlotActivitiesViewModel createPlotActivitiesViewModel(BuildContext context) =>
-    PlotActivitiesViewModel.forApi(context.read<ApiClient>());
+    PlotActivitiesViewModel.forApi(
+      context.read<ApiClient>(),
+      user: sessionUser(context),
+    );
 
 ParcelStatusViewModel createParcelStatusViewModel(BuildContext context) =>
     ParcelStatusViewModel.forApi(context.read<ApiClient>());
