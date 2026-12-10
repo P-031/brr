@@ -28,9 +28,9 @@ class UserProfile {
   /// 'OFFICER' / 'FARMER' — from the Keycloak realm roles.
   final String? role;
 
-  /// id จริงในตาราง User จาก `GET /me` — ตรงกับ `Plot.farmerId`
-  /// null จนกว่า hydrate สำเร็จ; ตอนกรอง "แปลงของฉัน" ถ้ายัง
-  /// null ให้เทียบ username แทน ห้ามเทียบ [id] (Keycloak sub)
+  /// `User.id` จากตารางใน DB (`GET /me`) — ค่าเดียวกับ
+  /// `Plot.farmerId`; null จนกว่า hydrate สำเร็จ
+  /// ห้ามเทียบ [id] (Keycloak sub) กับ farmerId
   final String? accountId;
 
   static const roleOfficer = 'OFFICER';

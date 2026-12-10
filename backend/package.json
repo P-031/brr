@@ -10,6 +10,7 @@
     "start": "node dist/index.js",
     "test": "tsx --test src/area.test.ts src/access.test.ts src/cursor.test.ts src/survey.test.ts src/envParse.test.ts src/redisCache.test.ts src/plotSeason.test.ts src/geojsonRing.test.ts src/serialize.test.ts src/profile.test.ts  src/upload.test.ts src/activityPhoto.test.ts",
     "db:generate": "prisma generate",
+    "db:farmer-plots": "tsx src/scripts/checkFarmerPlots.ts",
     "cache:clear": "tsx src/scripts/clearCache.ts"
   },
   "license": "ISC",

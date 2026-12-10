@@ -256,7 +256,7 @@ class AuthViewModel extends ChangeNotifier {
       await ParcelLocalStore.setUserScope(_session!.user.id);
       _status = AuthStatus.authenticated;
       _offline = false;
-      unawaited(_hydrateAccount());
+      await _hydrateAccount();
       await _store.save(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));
       unawaited(FailedEditsViewModel.seedCountFor(api));
@@ -301,7 +301,9 @@ class AuthViewModel extends ChangeNotifier {
       );
       await ParcelLocalStore.setUserScope(_session!.user.id);
       _status = AuthStatus.authenticated;
-      unawaited(_hydrateAccount());
+      // รอ /me ให้ได้ User.id จาก DB (accountId) ก่อนเข้าแอป —
+      // ใช้เทียบ Plot.farmerId ตอนแท็บแปลงของฉัน
+      await _hydrateAccount();
       await _store.save(_session!);
       await _remember(_session!);
       unawaited(NotificationsViewModel.refreshBadge(api));

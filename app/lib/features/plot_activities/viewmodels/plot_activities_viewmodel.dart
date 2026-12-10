@@ -249,15 +249,14 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
-  /// ใส่เพจลง state — แท็บ "แปลงของฉัน" ของชาวไร่กรองด้วย
-  /// accountId (DB) หรือ username ห้ามเทียบ Keycloak sub (เคย
-  /// เทียบแล้วรายการว่างทั้งที่ total ยังเป็นหมื่น)
+  /// ใส่เพจลง state — แหล่งจริงคือ DB ผ่าน API
+  /// (`Plot.farmerId IN User.id` ฝั่ง backend); แท็บของฉันกรอง
+  /// cache ซ้ำด้วย accountId (= User.id จาก /me) เท่านั้น
   void _applyPage(PlotPage page) {
     final scoped = _ownPlotsOnly(page.items);
     _items = scoped;
     if (scoped.length != page.items.length) {
-      // กรองทิ้งของคนอื่นจาก cache/ผลดิบ — total/cursor ของ
-      // เพจเดิมใช้ไม่ได้ (ไม่งั้นแถบเขียวโชว์ 10002 ทั้งที่ list ว่าง)
+      // cache มีแปลงคนอื่นปน — total/cursor ของเพจเดิมใช้ไม่ได้
       _total = scoped.length;
       _nextCursor = null;
     } else {
@@ -266,29 +265,18 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     }
   }
 
-  /// ชาวไร่ + แท็บของฉัน → เหลือเฉพาะแปลงตัวเอง; นักส่งเสริมหรือ
-  /// แท็บทั้งหมด = ไม่กรองเพิ่ม (backend กรองสิทธิ์อยู่แล้ว)
+  /// ชาวไร่ + แท็บของฉัน + มี accountId แล้ว → เหลือแปลงที่
+  /// farmerId = User.id ใน DB; ยังไม่มี accountId / เป็น officer /
+  /// แท็บทั้งหมด = ใช้ผล API ตามสิทธิ์ใน DB ตรงๆ
   List<PlotListItem> _ownPlotsOnly(List<PlotListItem> items) {
     if (_scope != PlotOwnershipScope.mine) return items;
     final u = _user;
-    if (u == null || !u.isFarmer) return items;
-    return [for (final p in items) if (_isOwnPlot(p, u)) p];
-  }
-
-  /// เจ้าของแปลง = DB accountId หรือรหัสชาวไร่ (username) —
-  /// ไม่ใช้ u.id (Keycloak sub) เพราะไม่เท่า Plot.farmerId
-  static bool _isOwnPlot(PlotListItem p, UserProfile u) {
-    final accountId = u.accountId;
-    if (accountId != null &&
-        accountId.isNotEmpty &&
-        p.farmerId == accountId) {
-      return true;
+    final accountId = u?.accountId;
+    if (u == null || !u.isFarmer || accountId == null || accountId.isEmpty) {
+      return items;
     }
-    final code = p.farmerCode;
-    if (code != null && code.isNotEmpty && code == u.username) {
-      return true;
-    }
-    return false;
+    // เทียบแค่ Plot.farmerId กับ User.id — ไม่ใช้ Keycloak sub
+    return [for (final p in items) if (p.farmerId == accountId) p];
   }
 
   Future<void> loadMore() async {
