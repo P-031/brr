@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 
 import 'package:brr/core/services/api_client.dart';
 import 'package:brr/core/utils/fuzzy_search.dart';
+import 'package:brr/features/auth/models/user_profile.dart';
 import 'package:brr/features/map/data/location_service.dart';
 import 'package:brr/features/map/data/parcel_service.dart';
 import 'package:brr/features/map/data/satellite_thumb_service.dart';
@@ -12,20 +13,63 @@ import 'package:brr/features/map/models/sat_thumb.dart';
 import 'package:brr/features/map/viewmodels/plot_download_viewmodel.dart';
 import 'package:brr/features/plot_activities/models/plot_list_item.dart';
 
+/// ขอบเขตรายการในหน้ากิจกรรมแปลง — "แปลงของฉัน" vs "แปลงทั้งหมด"
+enum PlotOwnershipScope { mine, all }
+
 /// หน้ากิจกรรมแปลง — รายการแปลงแบบเพจ (30/ครั้ง) + ตัวกรองจาก backend
 /// ตัวเลือกฟิลเตอร์ (ปี/เขต/ประเภทอ้อย) ดึงจาก /plots/years + /meta/options
 /// ไม่ hardcode ค่าใน UI
 class PlotActivitiesViewModel extends ChangeNotifier {
-  PlotActivitiesViewModel(ParcelService service) : _service = service {
+  PlotActivitiesViewModel(ParcelService service, {UserProfile? user})
+    : _service = service,
+      _user = user {
     unawaited(_loadFilterOptions());
     unawaited(refresh());
   }
 
-  /// สร้างจาก session api — view ส่งแค่นี้ ไม่ต้องเห็น ParcelService
-  PlotActivitiesViewModel.forApi(ApiClient? api) : this(ParcelService(api));
+  /// สร้างจาก session api + user — view ส่งแค่นี้ ไม่ต้องเห็น ParcelService
+  PlotActivitiesViewModel.forApi(ApiClient? api, {UserProfile? user})
+    : this(ParcelService(api), user: user);
 
   final ParcelService _service;
   final LocationService _location = LocationService();
+
+  /// session ตอนสร้าง VM — ใช้กรอง "แปลงของฉัน" (accountId/username)
+  /// ไม่เก็บ BuildContext; Auth hydrate accountId ทีหลังต้อง
+  /// [updateUser] จาก view
+  UserProfile? _user;
+  UserProfile? get user => _user;
+
+  /// อัปเดตโปรไฟล์หลัง /me hydrate (ได้ accountId) โดยไม่สร้าง VM ใหม่
+  void updateUser(UserProfile? user) {
+    if (user?.id == _user?.id &&
+        user?.accountId == _user?.accountId &&
+        user?.username == _user?.username &&
+        user?.role == _user?.role) {
+      return;
+    }
+    final needRefresh =
+        _scope == PlotOwnershipScope.mine &&
+        user?.accountId != null &&
+        user?.accountId != _user?.accountId;
+    _user = user;
+    if (needRefresh) {
+      unawaited(refresh());
+    } else {
+      _safeNotify();
+    }
+  }
+
+  /// แท็บแปลงของฉัน / แปลงทั้งหมด — ค่าเริ่มต้นของฉัน
+  PlotOwnershipScope _scope = PlotOwnershipScope.mine;
+  PlotOwnershipScope get scope => _scope;
+
+  void setScope(PlotOwnershipScope value) {
+    if (_scope == value) return;
+    _scope = value;
+    _safeNotify();
+    unawaited(refresh());
+  }
 
   /// loader รูปดาวเทียมให้ widget SatelliteThumb — view ไม่เห็น
   /// ชั้น data ตรงๆ
@@ -172,9 +216,7 @@ class PlotActivitiesViewModel extends ChangeNotifier {
       final cached = await _service.loadCachedPlotsList();
       if (epoch != _fetchEpoch) return;
       if (cached != null) {
-        _items = cached.items;
-        _nextCursor = cached.nextCursor;
-        _total = cached.total;
+        _applyPage(cached);
         // ป้าย "อัปเดตล่าสุด" ตามเวลาเขียน cache — รู้ว่าของที่เห็น
         // เก่าแค่ไหนระหว่างรอ fetch สด
         _dataAsOf = await _service.plotsListCacheTime();
@@ -189,16 +231,12 @@ class PlotActivitiesViewModel extends ChangeNotifier {
         // query ทีละคำ — ผล union ตัวเต็มทับต่อเมื่อเสร็จ
         onPartial: (p) {
           if (epoch != _fetchEpoch) return;
-          _items = p.items;
-          _nextCursor = p.nextCursor;
-          _total = p.total;
+          _applyPage(p);
           _safeNotify();
         },
       );
       if (epoch != _fetchEpoch) return;
-      _items = page.items;
-      _nextCursor = page.nextCursor;
-      _total = page.total;
+      _applyPage(page);
       _dataAsOf = DateTime.now();
     } catch (e) {
       if (epoch == _fetchEpoch) {
@@ -211,6 +249,48 @@ class PlotActivitiesViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
+  /// ใส่เพจลง state — แท็บ "แปลงของฉัน" ของชาวไร่กรองด้วย
+  /// accountId (DB) หรือ username ห้ามเทียบ Keycloak sub (เคย
+  /// เทียบแล้วรายการว่างทั้งที่ total ยังเป็นหมื่น)
+  void _applyPage(PlotPage page) {
+    final scoped = _ownPlotsOnly(page.items);
+    _items = scoped;
+    if (scoped.length != page.items.length) {
+      // กรองทิ้งของคนอื่นจาก cache/ผลดิบ — total/cursor ของ
+      // เพจเดิมใช้ไม่ได้ (ไม่งั้นแถบเขียวโชว์ 10002 ทั้งที่ list ว่าง)
+      _total = scoped.length;
+      _nextCursor = null;
+    } else {
+      _total = page.total;
+      _nextCursor = page.nextCursor;
+    }
+  }
+
+  /// ชาวไร่ + แท็บของฉัน → เหลือเฉพาะแปลงตัวเอง; นักส่งเสริมหรือ
+  /// แท็บทั้งหมด = ไม่กรองเพิ่ม (backend กรองสิทธิ์อยู่แล้ว)
+  List<PlotListItem> _ownPlotsOnly(List<PlotListItem> items) {
+    if (_scope != PlotOwnershipScope.mine) return items;
+    final u = _user;
+    if (u == null || !u.isFarmer) return items;
+    return [for (final p in items) if (_isOwnPlot(p, u)) p];
+  }
+
+  /// เจ้าของแปลง = DB accountId หรือรหัสชาวไร่ (username) —
+  /// ไม่ใช้ u.id (Keycloak sub) เพราะไม่เท่า Plot.farmerId
+  static bool _isOwnPlot(PlotListItem p, UserProfile u) {
+    final accountId = u.accountId;
+    if (accountId != null &&
+        accountId.isNotEmpty &&
+        p.farmerId == accountId) {
+      return true;
+    }
+    final code = p.farmerCode;
+    if (code != null && code.isNotEmpty && code == u.username) {
+      return true;
+    }
+    return false;
+  }
+
   Future<void> loadMore() async {
     if (_nextCursor == null || _loadingMore || _loading) return;
     final epoch = _fetchEpoch;
@@ -220,9 +300,15 @@ class PlotActivitiesViewModel extends ChangeNotifier {
       final page = await _fetch(cursor: _nextCursor);
       // refresh มาแทรกระหว่างรอ → ผลของเพจเก่าไม่เอามาต่อ list ใหม่
       if (epoch != _fetchEpoch) return;
-      _items = [..._items, ...page.items];
-      _nextCursor = page.nextCursor;
-      _total = page.total;
+      final more = _ownPlotsOnly(page.items);
+      _items = [..._items, ...more];
+      if (more.length != page.items.length) {
+        _total = _items.length;
+        _nextCursor = null;
+      } else {
+        _nextCursor = page.nextCursor;
+        _total = page.total;
+      }
     } catch (e) {
       if (epoch == _fetchEpoch) {
         _error = '$e'.replaceFirst('Exception: ', '');

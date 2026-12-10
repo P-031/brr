@@ -9,9 +9,11 @@ class UserProfile {
     this.photoPath,
     this.role,
     this.zone,
+    this.accountId,
   });
 
-  /// `sub` claim.
+  /// Keycloak `sub` — ใช้ scope cache ในเครื่อง ห้ามเอาไปเทียบ
+  /// `Plot.farmerId` (คนละค่ากับ id ใน DB)
   final String id;
 
   /// `preferred_username` claim.
@@ -26,10 +28,16 @@ class UserProfile {
   /// 'OFFICER' / 'FARMER' — from the Keycloak realm roles.
   final String? role;
 
+  /// id จริงในตาราง User จาก `GET /me` — ตรงกับ `Plot.farmerId`
+  /// null จนกว่า hydrate สำเร็จ; ตอนกรอง "แปลงของฉัน" ถ้ายัง
+  /// null ให้เทียบ username แทน ห้ามเทียบ [id] (Keycloak sub)
+  final String? accountId;
+
   static const roleOfficer = 'OFFICER';
   static const roleFarmer = 'FARMER';
 
   bool get isOfficer => role == roleOfficer;
+  bool get isFarmer => role == roleFarmer;
 
   /// เขตที่รับผิดชอบ — จาก custom claim `zone` ของ token (null ถ้า
   /// Keycloak ยังไม่ส่งมา)
@@ -55,7 +63,12 @@ class UserProfile {
     );
   }
 
-  UserProfile copyWith({String? email, String? phone, String? photoPath}) =>
+  UserProfile copyWith({
+    String? email,
+    String? phone,
+    String? photoPath,
+    String? accountId,
+  }) =>
       UserProfile(
         id: id,
         username: username,
@@ -65,6 +78,7 @@ class UserProfile {
         photoPath: photoPath ?? this.photoPath,
         role: role,
         zone: zone,
+        accountId: accountId ?? this.accountId,
       );
 
   String get displayName => (name?.isNotEmpty ?? false) ? name! : username;

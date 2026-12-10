@@ -101,9 +101,17 @@ class ParcelLocalStore {
       await prefs.remove(base);
     }
     // ไฟล์ cache ก็ย้ายเข้า scope — ทำ best-effort พลาดโหลดใหม่ได้
+    // รวม plots_list / plot_details — เดิมย้ายแค่ map+meta ทำให้
+    // ไฟล์ list ไร้ scope ค้าง แล้วถ้าอ่านตอน scope ยังไม่ทันเซ็ต
+    // จะโชว์รายการคนอื่น (เช่น officer 1 หมื่นแปลง) ให้ชาวไร่
     try {
       final dir = await getApplicationDocumentsDirectory();
-      for (final name in [_cacheName, _metaCacheName]) {
+      for (final name in [
+        _cacheName,
+        _metaCacheName,
+        _plotsListCacheName,
+        _plotDetailCacheName,
+      ]) {
         final old = File('${dir.path}/$name');
         final scoped = File('${dir.path}/${_k(name)}');
         if (await old.exists() && !await scoped.exists()) {

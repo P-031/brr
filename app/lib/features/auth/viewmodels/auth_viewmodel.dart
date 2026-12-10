@@ -123,17 +123,18 @@ class AuthViewModel extends ChangeNotifier {
     return null;
   }
 
-  /// ดึง phone/email จาก `GET /me` ทับค่าจาก token claims — backend
-  /// เป็น owner ของ field เหล่านี้ (id_token ไม่มี phone claim
-  /// เลย refresh แล้วค่าจะหายถ้าไม่ดึงกลับ)
+  /// ดึง phone/email + accountId จาก `GET /me` ทับค่าจาก token
+  /// claims — backend เป็น owner ของ field เหล่านี้ (id_token ไม่มี
+  /// phone claim เลย refresh แล้วค่าจะหายถ้าไม่ดึงกลับ); accountId
+  /// = User.id ใน DB ใช้เทียบเจ้าของแปลง ห้ามใช้ Keycloak sub
   Future<void> _hydrateAccount() async {
     final s = _session;
     if (s == null) return;
     try {
       final res = await api.get(ApiConfig.accountMePath);
-      // เทียบ user.id ไม่ใช่ object identity — request อาจ trigger
-      // token refresh กลางทาง (session เป็น object ใหม่แต่ยังคนเดิม);
-      // ทิ้งเฉพาะตอนคนละ user (logout→login คนอื่นระหว่างรอ)
+      // เทียบ Keycloak sub ไม่ใช่ object identity — request อาจ
+      // trigger token refresh กลางทาง (session เป็น object ใหม่แต่
+      // ยังคนเดิม); ทิ้งเฉพาะตอนคนละ user (logout→login คนอื่น)
       final cur = _session;
       if (res.statusCode != 200 ||
           cur == null ||
@@ -142,6 +143,7 @@ class AuthViewModel extends ChangeNotifier {
       }
       final body = jsonDecode(res.body);
       if (body is! Map) return;
+      final dbId = body['id']?.toString();
       // เขียนทับบน session ปัจจุบัน (cur) ไม่ใช่ s — token ที่
       // rotate ระหว่างรอต้องไม่ถูกเขียนกลับ
       _session = AuthSession(
@@ -155,6 +157,8 @@ class AuthViewModel extends ChangeNotifier {
           photoPath: cur.user.photoPath,
           role: cur.user.role,
           zone: cur.user.zone,
+          // id จาก /me = cuid ใน DB — ตรง Plot.farmerId
+          accountId: (dbId != null && dbId.isNotEmpty) ? dbId : cur.user.accountId,
         ),
         refreshToken: cur.refreshToken,
         idToken: cur.idToken,

@@ -10,6 +10,7 @@ class PlotListItem {
   const PlotListItem({
     required this.id,
     required this.name,
+    this.farmerId,
     this.farmerName,
     this.farmerCode,
     this.rootNo,
@@ -31,6 +32,10 @@ class PlotListItem {
 
   final String id;
   final String name;
+
+  /// User.id ของชาวไร่เจ้าของแปลง (cuid ใน DB) — ใช้กรอง
+  /// "แปลงของฉัน" ห้ามเทียบกับ Keycloak sub
+  final String? farmerId;
   final String? farmerName;
   final String? farmerCode;
   final String? rootNo;
@@ -73,6 +78,7 @@ class PlotListItem {
       id: '${j['id']}',
       // ตัด " #ตัวเลข" ท้ายชื่อออก — โชว์แค่ชื่อแปลงที่บันทึกไว้
       name: '${j['name']}'.replaceAll(RegExp(r'\s*#\d+\s*$'), ''),
+      farmerId: farmer?['id']?.toString(),
       farmerName: farmer?['displayName']?.toString(),
       farmerCode: farmer?['username']?.toString(),
       rootNo: s('rootNo'),

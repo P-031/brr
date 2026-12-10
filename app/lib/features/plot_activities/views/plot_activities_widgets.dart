@@ -3,6 +3,58 @@ part of 'plot_activities_view.dart';
 /// widget ย่อยของหน้ากิจกรรมแปลง — การ์ดแปลง/skeleton/ปุ่มฟิลเตอร์/
 /// ปุ่มเลือก/error state แยกออกจากไฟล์หลักให้ _BodyState อ่านสั้นลง
 
+/// แท็บแปลงของฉัน / แปลงทั้งหมด — เลือกแล้วพื้นเขียวอ่อน + ✓
+class _OwnershipTab extends StatelessWidget {
+  const _OwnershipTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = selected ? const Color(0xFFDCEFDC) : Colors.white;
+    final border = selected ? AppColors.green : const Color(0xFFDDDDDD);
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: border, width: selected ? 1.5 : 1),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (selected) ...[
+                Icon(Icons.check, size: 20, color: AppColors.green),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? AppColors.green : Colors.black87,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// ปุ่มฟิลเตอร์ข้างแถบแผนที่ — ขอบเขียว + badge นับฟิลเตอร์ที่ใช้
 class _FilterButton extends StatelessWidget {
   const _FilterButton({required this.count, required this.onPressed});
