@@ -114,6 +114,12 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
     // กล้องล่าสุดที่ผู้ใช้ดูอยู่ — mount แรกกลับจุดเดิมแทน
     // auto-locate (คนลงพื้นที่มักทำต่อจุดเดิม)
     _vm = context.read<MapViewModel>();
+    // แผนที่แปลงเริ่มที่ซูมอำเภอ (z11) — เปิดโหมดภาพรวมทันที
+    // ก่อน camera idle แรก ไม่งั้นเฟรมแรกวาด polygon พันตัวที่
+    // มองไม่เห็นแล้วค่อยสลับเป็นจุด
+    if (widget.parcelBrowser && widget.focusParcel == null) {
+      _overviewMode = true;
+    }
     unawaited(
       _vm.loadLastCamera().then((c) {
         if (c != null && mounted) {
@@ -123,6 +129,9 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
           final zoom = math.min(c.zoom, 17.0);
           _savedCamera = (lat: c.lat, lng: c.lng, zoom: zoom);
           _camera = CameraPosition(target: LatLng(c.lat, c.lng), zoom: zoom);
+          _overviewMode =
+              widget.parcelBrowser && zoom < _MapBodyState._detailZoom;
+          setState(() {});
         }
       }),
     );
@@ -370,6 +379,23 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
   Map<String, String>? _riskSrc;
   Set<Polygon> _polyCache = const {};
 
+  /// ซูมต่ำกว่านี้ → โหมดภาพรวม: แปลงเล็กจนมองไม่เห็น polygon
+  /// จึงวาดจุดกลางแปลงแทน (แตะได้) — ซูมเข้าค่อยโชว์ขอบจริง
+  static const _detailZoom = 14.0;
+
+  /// โหมดภาพรวมตามซูมปัจจุบัน — เปลี่ยนค่าแล้วต้อง rebuild
+  /// markers/polygons (ตั้งตอน camera idle + ตอนข้ามเกณฑ์กลางลาก)
+  bool _overviewMode = false;
+
+  /// จุดกลางแปลงตอนซูมออก — cache ชุดเดียวกับ polygon
+  List<Parcel>? _dotSrc;
+  Map<String, String>? _dotRiskSrc;
+  Set<Marker> _dotCache = const {};
+
+  /// ไอคอนจุดสีตามสถานะแปลง (ม่วง/จุดเสี่ยง) — สร้างครั้งเดียวต่อสี
+  final _dotIcons = <int, BitmapDescriptor>{};
+  final _dotIconsLoading = <int>{};
+
   /// Renders a numbered green pin (ring + white bold index) as a
   /// marker bitmap — draft pins show their tap order like stakes.
   static Future<BitmapDescriptor> _numberedPin(
@@ -564,11 +590,20 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                       onCameraMove: (pos) {
                         _lastCamMoveAt = DateTime.now();
                         // rebuild เฉพาะตอนหมุนแผนที่ (bearing เปลี่ยน)
-                        // เพื่อให้เข็มทิศหมุนตาม — pan ปกติไม่ setState
+                        // เพื่อให้เข็มทิศหมุนตาม — หรือข้ามเกณฑ์ซูม
+                        // ภาพรวม↔รายละเอียด (จุด↔polygon) — pan ปกติ
+                        // ไม่ setState
                         final rotated =
                             (pos.bearing - _camera.bearing).abs() > 0.5;
+                        final nextOverview =
+                            widget.parcelBrowser &&
+                            pos.zoom < _MapBodyState._detailZoom;
+                        final zoomBand = nextOverview != _overviewMode;
                         _camera = pos;
-                        if (rotated) setState(() {});
+                        if (rotated || zoomBand) {
+                          _overviewMode = nextOverview;
+                          setState(() {});
+                        }
                       },
                       // เลื่อน/ซูมเสร็จ → โหลดแปลงเฉพาะกรอบที่เห็น
                       // ใหม่ (แถบโหลดบางๆ ขึ้นด้านบนขณะรอ) + จำกล้อง
@@ -579,6 +614,14 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                           _camera.target.longitude,
                           _camera.zoom,
                         );
+                        // sync โหมดภาพรวมตอน idle ด้วย — programmatic
+                        // move อาจไม่ยิง onCameraMove ทุกเฟรม
+                        final nextOverview =
+                            widget.parcelBrowser &&
+                            _camera.zoom < _MapBodyState._detailZoom;
+                        if (nextOverview != _overviewMode && mounted) {
+                          setState(() => _overviewMode = nextOverview);
+                        }
                         final r = await _safeVisibleRegion();
                         if (r == null || !context.mounted) return;
                         context.read<MapViewModel>().loadViewport(
@@ -635,6 +678,10 @@ class _MapBodyState extends State<_MapBody> with RouteAware {
                           ),
                       },
                       markers: {
+                        // โหมดภาพรวม (ซูมออก) — จุดกลางแปลงแทน polygon
+                        // ที่เล็กเกินมองไม่เห็น; แตะจุด = เปิด info เหมือน
+                        // แตะขอบแปลง
+                        ..._parcelDots(vm),
                         // Red pin marks the user's live position —
                         // follows every GPS fix (เดินวัดก็แสดง —
                         // หมุด draft วางเฉพาะตอนกด "เพิ่มพิกัด" เลย
