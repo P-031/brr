@@ -403,8 +403,12 @@ extension _MapInteractions on _MapBodyState {
   /// Saved-parcel polygon set — identical [renderableParcels] list
   /// instance หมายถึงข้อมูล/กรอบ/filter ไม่เปลี่ยน ใช้ชุดเดิมได้เลย
   /// (กัน allocate Polygon ใหม่หลายพันตัวทุก GPS fix)
+  ///
+  /// โหมดภาพรวม (ซูมออกในแผนที่แปลง) ข้าม polygon ที่บันทึกแล้ว —
+  /// วาดจุดกลางแทน (`_parcelDots`) เพราะขอบเล็กเกินมองไม่เห็น
   Set<Polygon> _polygons(MapViewModel vm) {
-    final src = vm.renderableParcels;
+    final overview = widget.parcelBrowser && _overviewMode;
+    final src = overview ? const <Parcel>[] : vm.renderableParcels;
     final risks = vm.riskTypes;
     // rebuild เมื่อ list แปลงหรือสถานะจุดเสี่ยงเปลี่ยน
     if (!identical(src, _polySrc) || !identical(risks, _riskSrc)) {
@@ -412,19 +416,22 @@ extension _MapInteractions on _MapBodyState {
       _riskSrc = risks;
       _polyCache = {
         for (final p in src)
-          () {
-            final (fill, stroke) = _parcelColors(p, risks);
-            return Polygon(
-              polygonId: PolygonId(p.id),
-              points: [for (final x in p.points) _MapBodyState._ll(x)],
-              fillColor: fill,
-              strokeColor: stroke,
-              strokeWidth: 3,
-              // โหมดแผนที่แปลง — แตะแปลงเด้งข้อมูลขึ้นมา
-              consumeTapEvents: widget.parcelBrowser,
-              onTap: widget.parcelBrowser ? () => _showParcelInfo(p, vm) : null,
-            );
-          }(),
+          if (p.points.length >= 3)
+            () {
+              final (fill, stroke) = _parcelColors(p, risks);
+              return Polygon(
+                polygonId: PolygonId(p.id),
+                points: [for (final x in p.points) _MapBodyState._ll(x)],
+                fillColor: fill,
+                strokeColor: stroke,
+                strokeWidth: 3,
+                // โหมดแผนที่แปลง — แตะแปลงเด้งข้อมูลขึ้นมา
+                consumeTapEvents: widget.parcelBrowser,
+                onTap: widget.parcelBrowser
+                    ? () => _showParcelInfo(p, vm)
+                    : null,
+              );
+            }(),
       };
     }
     // ไม่มีขอบที่กำลังวาด → คืน cache เดิมตรงๆ ไม่ copy Set พันตัว
@@ -442,6 +449,92 @@ extension _MapInteractions on _MapBodyState {
         strokeWidth: 3,
       ),
     };
+  }
+
+  /// จุดกลางแปลงตอนซูมออก — เห็นตำแหน่งแปลงแม้ขอบเล็กเกินจอ;
+  /// แตะ = เปิด info sheet เหมือนแตะ polygon; โหมดวัดพื้นที่ไม่ใช้
+  Set<Marker> _parcelDots(MapViewModel vm) {
+    if (!widget.parcelBrowser || !_overviewMode) return const {};
+    final src = vm.renderableParcels;
+    final risks = vm.riskTypes;
+    // warm ไอคอนสีที่ยังไม่มี — async เสร็จแล้ว rebuild เอง
+    for (final p in src) {
+      final (_, stroke) = _parcelColors(p, risks);
+      _ensureDotIcon(stroke);
+    }
+    if (!identical(src, _dotSrc) || !identical(risks, _dotRiskSrc)) {
+      _dotSrc = src;
+      _dotRiskSrc = risks;
+      final next = <Marker>{};
+      for (final p in src) {
+        final (_, stroke) = _parcelColors(p, risks);
+        final icon = _dotIcons[stroke.toARGB32()];
+        if (icon == null) continue;
+        next.add(
+          Marker(
+            markerId: MarkerId('dot-${p.id}'),
+            position: _MapBodyState._ll(p.center),
+            anchor: const Offset(0.5, 0.5),
+            zIndexInt: 1,
+            consumeTapEvents: true,
+            onTap: () => _showParcelInfo(p, vm),
+            icon: icon,
+          ),
+        );
+      }
+      _dotCache = next;
+    }
+    return _dotCache;
+  }
+
+  /// สร้างไอคอนจุดสีกลมเล็กครั้งเดียวต่อสี — ใช้โหมดภาพรวม
+  void _ensureDotIcon(Color color) {
+    final key = color.toARGB32();
+    if (_dotIcons.containsKey(key) || _dotIconsLoading.contains(key)) return;
+    _dotIconsLoading.add(key);
+    _MapBodyState._dotBitmap(color).then((icon) {
+      if (!mounted) return;
+      _set(() {
+        _dotIcons[key] = icon;
+        // บังคับ rebuild จุด — cache เก่าไม่มีไอคอนสีนี้
+        _dotSrc = null;
+      });
+    });
+  }
+
+  /// จุดกลมทึบ + ขอบขาว — ขนาดเล็กพอเป็น "จุดแปลง" ไม่ใช่หมุดยาว
+  static Future<BitmapDescriptor> _dotBitmap(Color color) async {
+    const ratio = 3.0;
+    const size = 14.0 * ratio;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    const c = ui.Offset(size / 2, size / 2);
+    canvas
+      ..drawCircle(c, size / 2 - 1.5 * ratio, ui.Paint()..color = color)
+      ..drawCircle(
+        c,
+        size / 2 - 1.5 * ratio,
+        ui.Paint()
+          ..color = Colors.white
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = 1.5 * ratio,
+      );
+    final pic = recorder.endRecording();
+    try {
+      final img = await pic.toImage(size.toInt(), size.toInt());
+      final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+      if (bytes == null) {
+        return BitmapDescriptor.defaultMarkerWithHue(
+          BitmapDescriptor.hueViolet,
+        );
+      }
+      return BitmapDescriptor.bytes(
+        bytes.buffer.asUint8List(),
+        imagePixelRatio: ratio,
+      );
+    } catch (_) {
+      return BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueViolet);
+    }
   }
 
   /// แตะแปลง → sheet ข้อมูลจริงของแปลงนั้น — เปิดทันทีด้วยข้อมูลที่

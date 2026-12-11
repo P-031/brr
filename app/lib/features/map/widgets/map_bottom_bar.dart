@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax/iconsax.dart';
@@ -218,6 +220,11 @@ class _MapBottomBarState extends State<MapBottomBar>
   );
   final GlobalKey _panelKey = GlobalKey();
 
+  /// ข้อความหลังกดปักพิกัด (error เท่านั้น) — แสดงในแผงเหนือปุ่ม
+  /// ไม่ใช้ SnackBar ล่างเพราะบังปุ่มพัก/ย้อนกลับ/เสร็จสิ้น
+  String? _pinError;
+  Timer? _pinErrorTimer;
+
   double get _panelHeight => _panelKey.currentContext?.size?.height ?? 140.0;
 
   void _togglePanel() {
@@ -243,8 +250,17 @@ class _MapBottomBarState extends State<MapBottomBar>
 
   @override
   void dispose() {
+    _pinErrorTimer?.cancel();
     _ctrl.dispose();
     super.dispose();
+  }
+
+  void _showPinError(String msg) {
+    _pinErrorTimer?.cancel();
+    setState(() => _pinError = msg);
+    _pinErrorTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _pinError = null);
+    });
   }
 
   @override
@@ -336,6 +352,31 @@ class _MapBottomBarState extends State<MapBottomBar>
                     ),
                     if (widget.vm.walking) ...[
                       const SizedBox(height: 10),
+                      // error หลังกดปักพิกัด — อยู่ในแผงเหนือปุ่ม ไม่ลอย
+                      // ทับแถบล่าง (SnackBar เดิมบังปุ่มพัก/ย้อน/เสร็จ)
+                      if (_pinError != null) ...[
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF5D4037),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            _pinError!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
                       SizedBox(
                         width: double.infinity,
                         child: Builder(
@@ -564,14 +605,18 @@ class _MapBottomBarState extends State<MapBottomBar>
   }
 
   void _pinPoint(BuildContext context) {
+    // เคลียร์ SnackBar ค้างจากรอบก่อน (ถ้ามี) — กันแถบลอยบังปุ่ม
+    ScaffoldMessenger.of(context).clearSnackBars();
     final err = widget.vm.pinWalkPoint();
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(err ?? 'ปักพิกัดแล้ว (${widget.vm.draft.length} จุด)'),
-        duration: Duration(seconds: err == null ? 1 : 2),
-      ),
-    );
+    if (!mounted) return;
+    if (err != null) {
+      _showPinError(err);
+      return;
+    }
+    // สำเร็จ — สถานะ "ปักพิกัดแล้ว N จุด" อัปเดตอยู่แล้ว ไม่ต้อง
+    // SnackBar ซ้ำ (เคยลอยทับปุ่มพัก/ย้อนกลับ/เสร็จสิ้น)
+    _pinErrorTimer?.cancel();
+    setState(() => _pinError = null);
   }
 
   Future<void> _finish(BuildContext context) async {
