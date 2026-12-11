@@ -174,19 +174,26 @@ class _MultiPickerSheetState extends State<_MultiPickerSheet> {
   }
 
   void _toggle(PickerItem it, bool on) {
-    setState(() {
-      final sel = _selected!;
-      if (it.name == _noneName) {
-        sel.clear();
-        _extra.clear();
-        if (on) sel.add(it.code);
-      } else {
-        for (final n in _items) {
-          if (n.name == _noneName) sel.remove(n.code);
-        }
-        _extra.remove(_noneName);
-        on ? sel.add(it.code) : sel.remove(it.code);
+    final sel = _selected!;
+    if (it.name == _noneName) {
+      sel.clear();
+      _extra.clear();
+      if (on) sel.add(it.code);
+      // "ไม่มี" = เลือกเดียวจบ — ปิด dialog ทันที ไม่ต้องรอ
+      // กดตกลง (เดิมปุ่มตกลงถูก list ดันหลุดจอ ผู้ใช้ติด)
+      if (on && mounted) {
+        Navigator.pop(context, _pickedNames());
+        return;
       }
+      setState(() {});
+      return;
+    }
+    setState(() {
+      for (final n in _items) {
+        if (n.name == _noneName) sel.remove(n.code);
+      }
+      _extra.remove(_noneName);
+      on ? sel.add(it.code) : sel.remove(it.code);
     });
   }
 
@@ -196,16 +203,25 @@ class _MultiPickerSheetState extends State<_MultiPickerSheet> {
       if (_selected!.contains(it.code)) it.name,
   };
 
+  void _confirm() => Navigator.pop(
+    context,
+    _selected == null ? widget.initial : _pickedNames(),
+  );
+
   @override
   Widget build(BuildContext context) {
+    // ตรึงความสูง dialog — Column+Flexible+ListView.shrinkWrap เดิม
+    // ทำให้ list กินพื้นที่เกิน max แล้วปุ่มตกลงถูก clip หาย
+    final maxH = MediaQuery.sizeOf(context).height * 0.7;
     return Dialog(
       insetPadding: const EdgeInsets.all(24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 520),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: 420,
+        height: maxH.clamp(360.0, 560.0),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             children: [
               Align(
                 alignment: Alignment.centerLeft,
@@ -235,7 +251,7 @@ class _MultiPickerSheetState extends State<_MultiPickerSheet> {
                 ),
               ),
               const SizedBox(height: 12),
-              Flexible(
+              Expanded(
                 child: FutureBuilder<List<PickerItem>>(
                   future: _future,
                   builder: (context, snap) {
@@ -259,8 +275,9 @@ class _MultiPickerSheetState extends State<_MultiPickerSheet> {
                         ),
                       );
                     }
+                    // ไม่ shrinkWrap — ให้ Expanded จำกัดสูง list
+                    // ปุ่มล่างไม่ถูกดันหลุดจอ
                     return ListView.builder(
-                      shrinkWrap: true,
                       itemCount: items.length,
                       itemBuilder: (context, i) {
                         final it = items[i];
@@ -280,18 +297,21 @@ class _MultiPickerSheetState extends State<_MultiPickerSheet> {
                   },
                 ),
               ),
+              const SizedBox(height: 8),
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: const Text('ยกเลิก', style: TextStyle(fontSize: 17)),
                   ),
-                  const SizedBox(width: 8),
+                  const Spacer(),
                   FilledButton(
-                    onPressed: () => Navigator.pop(
-                      context,
-                      _selected == null ? widget.initial : _pickedNames(),
+                    onPressed: _confirm,
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 28,
+                        vertical: 12,
+                      ),
                     ),
                     child: const Text('ตกลง', style: TextStyle(fontSize: 17)),
                   ),
